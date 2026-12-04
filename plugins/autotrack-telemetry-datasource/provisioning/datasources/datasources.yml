@@ -11,3 +11,24 @@ datasources:
     jsonData:
       mode: server
       serverUrl: http://localhost:8080
+
+  # Second mock server (port 8081) replaying the real 23 November track day as a telemetry_node CSV.
+  # Used by the "AutoTrack – Tüm paneller" dashboard (lane panel + data source panels).
+  - name: 'telemetry (23 Kasım)'
+    uid: 'autotrack-telemetry-23kasim'
+    type: 'autotrack-telemetry-datasource'
+    access: proxy
+    orgId: 1
+    version: 1
+    editable: true
+    jsonData:
+      mode: server
+      serverUrl: http://localhost:8081
+
+  # Grafana's built-in TestData source; the debug panel reads a recorded clip through its "CSV content" query.
+  - name: 'TestData'
+    uid: 'trlxrdZVk'
+    type: 'grafana-testdata-datasource'
+    access: proxy
+    orgId: 1
+    editable: true

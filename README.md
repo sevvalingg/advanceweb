@@ -12,11 +12,13 @@ diagnoses sensor dropouts.
 | Member | Plugin | Type |
 |---|---|---|
 | Meryem Esma Eröz | [`autotrack-telemetry-datasource`](plugins/autotrack-telemetry-datasource) | Data source |
-| Şevval Boyraz | `autotrack-lane-panel` | Panel |
-| Meryem Betül Abdulrahman | `autotrack-debug-panel` | Panel |
+| Şevval Boyraz | [`autotrack-lane-panel`](plugins/autotrack-lane-panel) | Panel |
+| Meryem Betül Abdulrahman | [`autotrack-debug-panel`](plugins/autotrack-debug-panel) | Panel |
 
-Each plugin shows its developer's name in its UI. The rest of this README documents the data source plugin
-and the shared infrastructure (mock server, data pipeline, dashboard).
+Each plugin shows its developer's name in its UI and has its own README. All three read the same shared
+format, the columns that AutoTrack's `telemetry_node` writes on the car ([`docs/data-format.md`](docs/data-format.md)),
+and can be seen together in one dashboard (see [All panels together](#all-panels-together)). The rest of this
+README documents the data source plugin and the shared infrastructure (mock server, data pipeline, dashboards).
 
 ## Screenshots
 
@@ -76,6 +78,31 @@ provisioned automatically. Stop everything with `docker compose down`.
 |---|---|
 | Grafana | <http://localhost:3000> |
 | Mock server | <http://localhost:8080> |
+
+## All panels together
+
+The data source's Grafana also loads the two panel plugins and provisions an **AutoTrack – Tüm paneller**
+dashboard: the lane panel and Grafana's own panels read the real 23 November track day live from the data
+source (a second mock server on port 8081 replays it), and the debug panel shows a clip of the same day.
+
+```bash
+cd advanceweb/plugins
+(cd autotrack-lane-panel && npm install && npm run build)
+(cd autotrack-debug-panel && npm install && npm run build)
+cd autotrack-telemetry-datasource
+npm install && npm run build
+docker compose up -d   # Grafana + mock server (20 Oct, :8080) + mock server (23 Nov, :8081)
+```
+
+Open <http://localhost:3000> → Dashboards → **AutoTrack – Tüm paneller**. A panel plugin whose `dist` folder
+has not been built is not loaded. Each panel plugin can also run on its own (`docker compose up -d` in its
+folder), but only one Grafana can use port 3000 at a time: stop the other one with `docker compose down`.
+
+| Service | Address |
+|---|---|
+| Mock server, 23 November CSV run | <http://localhost:8081> |
+
+![All panels together](docs/lane-panel-04-all-panels.png)
 
 ## The data source plugin
 
@@ -180,6 +207,27 @@ python tools/stall_analysis.py <recording.db3>
 
 Set `DATA_FILE` for the mock server in `docker-compose.yaml` to replay a different run.
 
+### Telemetry CSV runs (real track data)
+
+The mock server also replays the CSV files that AutoTrack's `telemetry_node` writes on the Jetson
+(`run_*.csv`, one row every 100 ms). Set `DATA_FILE` to a `.csv` file and the server parses it with
+`mock-server/telemetry_csv.ts`; `/topics` then lists only the topics that file contains.
+
+`mock-server/data/23kasim/` holds real data from the 23 November 2026 track day (full run plus four
+scenarios: straight driving, lane loss in a curve, steering oscillation, stop sign). Column meanings,
+units and sign conventions are in `mock-server/data/23kasim/README.md`.
+
+Extra topics from CSV runs: `speed_out`, `lateral_error_m` (+ = lane centre right), `heading_error_rad`,
+`line_count`, `lane_lost`, `state_code` (0 STOP, 1 DRIVE, 2 SLOW_DOWN, 3 MANUAL_OVERRIDE),
+`detection_count`, `lane_fps`, `detections_fps`, `detection_latency_ms`, `odom_speed_mps`.
+CSV runs have no `lidar_hz`, so the AI sensor-health topics need a JSON run from `bag_to_json.py`.
+
+```bash
+cd mock-server
+DATA_FILE=./data/23kasim/02_viraj_serit_kaybi.csv deno run --allow-net --allow-read --allow-env server.ts
+deno test --allow-read telemetry_csv_test.ts      # 9 tests
+```
+
 ## Repository layout
 
 ```
@@ -187,17 +235,20 @@ advanceweb/
 ├── docs/                                  screenshots and the sensor stall study
 ├── mock-server/
 │   ├── server.ts                          Deno replay server (REST + WebSocket)
-│   ├── data/                              converted runs (JSON)
+│   ├── telemetry_csv.ts                   telemetry_node CSV loader (+ telemetry_csv_test.ts)
+│   ├── data/                              converted runs (JSON) and 23kasim/ telemetry CSVs
 │   └── tools/                             bag_to_json.py, stall_analysis.py
 └── plugins/
+    ├── autotrack-lane-panel/              lane panel (Şevval), see its README
+    ├── autotrack-debug-panel/             debug panel (Meryem Betül), see its README
     └── autotrack-telemetry-datasource/
         ├── src/
         │   ├── datasource.ts              queries, streaming, AI frames, error handling
         │   ├── ai/sensorHealth.ts         AI analysis (+ unit tests)
         │   ├── mock/telemetry.ts          synthetic signals for mock mode
         │   └── components/                ConfigEditor, QueryEditor
-        ├── provisioning/                  data source and dashboard provisioning
-        └── docker-compose.yaml            Grafana + mock server
+        ├── provisioning/                  data sources and dashboards (incl. "AutoTrack – Tüm paneller")
+        └── docker-compose.yaml            Grafana (+ both panel plugins) and the two mock servers
 ```
 
 ## Known limitations
@@ -206,7 +257,8 @@ advanceweb/
   include `/drive` and `/sensors/core`.
 - The steering axis of the joystick (axis 0) was inferred from the recording and is still being confirmed
   with the driver; it can be changed with `--steer-axis`.
-- The scaffold's Playwright end-to-end tests in `tests/` still target the original example fields.
+- The data source plugin's scaffold Playwright end-to-end tests in `tests/` still target the original example
+  fields.
 
 ## Bonus claims
 
@@ -217,9 +269,11 @@ advanceweb/
 | Datasource usage | Provisioned dashboard built on the data source |
 | WebSocket | Live streaming from `/stream`, live dashboard (`liveNow`) |
 | AI | Client-side sensor health analysis: k-means thresholds, joint health timeline, overlap/lag diagnosis, backed by a reproducible study |
-| Test | 7 unit tests (`npm run test:ci`) |
+| Panel ops (lane panel, Şevval) | Real data from a Grafana query (data source or TestData CSV), 4 options, hover tooltip and click-to-zoom on the dashboard time range, responsive layout, jump / lane-loss detection and drive scorecard in the browser; details in [its README](plugins/autotrack-lane-panel/README.md#bonus-claims-şevval-boyraz) |
+| Panel (debug panel, Meryem Betül) | See [its README](plugins/autotrack-debug-panel/README.md) |
+| Test | Data source: 7 unit tests · mock server: 9 tests · lane panel: 22 unit + 2 end-to-end tests · debug panel: see its README |
 | GitHub | Public repository |
-| Documentation | This README and `docs/sensor-stall-analysis.md` |
+| Documentation | This README, one README per plugin, `docs/data-format.md` and `docs/sensor-stall-analysis.md` |
 | YouTube | Demo video: *link will be added* |
 | Very big bonus | Real data from our own autonomous vehicle; the analysis found the likely root cause of a real hardware issue |
 

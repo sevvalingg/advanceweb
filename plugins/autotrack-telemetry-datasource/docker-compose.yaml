@@ -3,6 +3,15 @@ services:
     extends:
       file: .config/docker-compose-base.yaml
       service: grafana
+    # The two panel plugins of the group are loaded next to the data source, so that the
+    # "AutoTrack – Tüm paneller" dashboard can show all three. Build them first (npm run build in
+    # plugins/autotrack-lane-panel and plugins/autotrack-debug-panel); a panel whose dist folder is
+    # missing is simply not loaded.
+    volumes:
+      - ../autotrack-lane-panel/dist:/var/lib/grafana/plugins/autotrack-lane-panel
+      - ../autotrack-debug-panel/dist:/var/lib/grafana/plugins/autotrack-debug-panel
+    environment:
+      GF_PLUGINS_ALLOW_LOADING_UNSIGNED_PLUGINS: autotrack-telemetry-datasource,autotrack-lane-panel,autotrack-debug-panel
 
   mock-server:
     image: denoland/deno:2.1.4
@@ -11,5 +20,24 @@ services:
     volumes:
       - ../../mock-server:/app:ro
     command: run --allow-net --allow-read --allow-env server.ts
+    # Replay a telemetry_node CSV instead of the default JSON run, e.g. the 23 Nov track day:
+    # environment:
+    #   - DATA_FILE=./data/23kasim/00_tam_kayit_23kasim.csv
     ports:
       - '8080:8080'
+
+  # Real 23 November track day (telemetry_node CSV) on port 8081, for the lane panel and the
+  # "AutoTrack – Tüm paneller" dashboard. The default server above keeps the 20 October JSON run,
+  # which the AI sensor-health panels need (CSV runs have no lidar_hz).
+  mock-server-23kasim:
+    image: denoland/deno:2.1.4
+    container_name: autotrack-mock-server-23kasim
+    working_dir: /app
+    volumes:
+      - ../../mock-server:/app:ro
+    command: run --allow-net --allow-read --allow-env server.ts
+    environment:
+      - DATA_FILE=./data/23kasim/00_tam_kayit_23kasim.csv
+      - PORT=8081
+    ports:
+      - '8081:8081'
