@@ -1,20 +1,25 @@
-import React from 'react';
-import { DataFrame, FieldType, GrafanaTheme2, PanelProps, getFieldDisplayName } from '@grafana/data';
-import { useStyles2, useTheme2 } from '@grafana/ui';
+import React, { useRef, useState } from 'react';
+import { DataFrame, Field, FieldType, GrafanaTheme2, PanelProps, getFieldDisplayName } from '@grafana/data';
+import { Button, useStyles2, useTheme2 } from '@grafana/ui';
 import { css } from '@emotion/css';
 import { SimpleOptions } from 'types';
 import {
+  AUTONOMOUS_STATES,
+  AUTONOMOUS_STATE_CODES,
   CLIP_CM,
   LANE_WIDTH_CM,
   Sample,
+  Span,
   downsample,
   findJumps,
   laneLossSpans,
   maskByLineCount,
-  steeringAtLimit,
-  summarize,
-  toCm,
+  nearestIndex,
   radFactor,
+  splitByActive,
+  steeringAtLimit,
+  summarizeSegments,
+  toCm,
 } from '../laneMetrics';
 
 interface Props extends PanelProps<SimpleOptions> {}
@@ -24,40 +29,75 @@ interface Signal {
   samples: Sample[];
 }
 
-// Tüm veri serilerindeki sayısal alanları zamanlarıyla birlikte okur
-function readSignals(frames: DataFrame[]): Signal[] {
-  const out: Signal[] = [];
-  for (const frame of frames) {
-    const time = frame.fields.find((f) => f.type === FieldType.time);
-    for (const field of frame.fields) {
-      if (field.type !== FieldType.number) {
-        continue;
-      }
-      const samples: Sample[] = [];
-      for (let i = 0; i < field.values.length; i++) {
-        const raw = field.values[i];
-        samples.push({
-          t: time ? Number(time.values[i]) : i,
-          v: typeof raw === 'number' && Number.isFinite(raw) ? raw : null,
-        });
-      }
-      out.push({ name: getFieldDisplayName(field, frame, frames), samples });
-    }
-  }
-  return out;
+interface TextSignal {
+  name: string;
+  samples: Array<{ t: number; s: string | null }>;
 }
 
-const lastValid = (samples: Sample[]): number | null => {
+// Zamanı veren sütunlar: Grafana zaman alanı yoksa telemetry_node'un t_s (saniye) ya da time_ms sütunu
+const TIME_COLUMNS: Record<string, number> = { t_s: 1000, time_ms: 1 };
+
+/**
+ * Tüm veri serilerindeki sayısal ve metin alanlarını zamanlarıyla birlikte okur.
+ * İki veri yolunu da destekler: AutoTrack telemetry data source (her topic ayrı seri, Grafana zaman alanı)
+ * ve TestData "CSV content" (tek seri, telemetry_node sütunları, zaman t_s sütununda).
+ */
+function readData(frames: DataFrame[]): { numeric: Signal[]; text: TextSignal[] } {
+  const numeric: Signal[] = [];
+  const text: TextSignal[] = [];
+  for (const frame of frames) {
+    const timeField = frame.fields.find((f) => f.type === FieldType.time);
+    const timeCol = timeField ? undefined : frame.fields.find((f) => f.name in TIME_COLUMNS);
+    const timeAt = (i: number): number => {
+      if (timeField) {
+        return Number(timeField.values[i]);
+      }
+      if (timeCol) {
+        return Number(timeCol.values[i]) * TIME_COLUMNS[timeCol.name];
+      }
+      return i * 100; // telemetry_node: satır başına 100 ms
+    };
+    for (const field of frame.fields) {
+      if (field === timeField || field === timeCol) {
+        continue;
+      }
+      const name = getFieldDisplayName(field, frame, frames);
+      if (field.type === FieldType.number) {
+        numeric.push({ name, samples: readNumbers(field, timeAt) });
+      } else if (field.type === FieldType.string) {
+        const samples = [];
+        for (let i = 0; i < field.values.length; i++) {
+          const raw = field.values[i];
+          samples.push({ t: timeAt(i), s: typeof raw === 'string' && raw.trim() !== '' ? raw.trim() : null });
+        }
+        text.push({ name, samples });
+      }
+    }
+  }
+  return { numeric, text };
+}
+
+function readNumbers(field: Field, timeAt: (i: number) => number): Sample[] {
+  const samples: Sample[] = [];
+  for (let i = 0; i < field.values.length; i++) {
+    const raw = field.values[i];
+    samples.push({ t: timeAt(i), v: typeof raw === 'number' && Number.isFinite(raw) ? raw : null });
+  }
+  return samples;
+}
+
+/** Verilen zamandan önceki ya da o andaki son geçerli değer. */
+const valueAt = (samples: Sample[], t: number): number | null => {
   for (let i = samples.length - 1; i >= 0; i--) {
-    if (samples[i].v !== null) {
+    if (samples[i].t <= t && samples[i].v !== null) {
       return samples[i].v;
     }
   }
   return null;
 };
 
-// Önce ortak formattaki kesin sütun adına, bulunamazsa daha genel adlara bakar
-const pick = (signals: Signal[], patterns: RegExp[]) => {
+// Önce ortak formattaki kesin sütun adına, sonra data source'un okunur etiketine, en son genel adlara bakar
+function pick<T extends { name: string }>(signals: T[], patterns: RegExp[]): T | undefined {
   for (const p of patterns) {
     const found = signals.find((s) => p.test(s.name));
     if (found) {
@@ -65,26 +105,40 @@ const pick = (signals: Signal[], patterns: RegExp[]) => {
     }
   }
   return undefined;
-};
+}
 
-const fmt = (v: number, digits = 1) => v.toLocaleString('tr-TR', { maximumFractionDigits: digits, minimumFractionDigits: digits });
+const fmt = (v: number, digits = 1) =>
+  v.toLocaleString('tr-TR', { maximumFractionDigits: digits, minimumFractionDigits: digits });
+
+const isEpoch = (t: number) => t > 1e11; // 1973'ten sonrası: gerçek saat; değilse kayıt başından beri geçen süre
+
+const formatTime = (t: number) => (isEpoch(t) ? new Date(t).toLocaleTimeString('tr-TR') : `${fmt(t / 1000)} sn`);
 
 // ---------- Şerit sapması grafiği ----------
 const Y_RANGE_CM = 40;
 const CHART_W = 1000;
 const CHART_H = 200;
+const ZOOM_HALF_MS = 5000;
 
 const LaneChart = ({
   samples,
+  lines,
   jumps,
+  losses,
   bandCm,
   theme,
+  onPick,
 }: {
   samples: Sample[];
+  lines: Sample[];
   jumps: number[];
+  losses: Span[];
   bandCm: number;
   theme: GrafanaTheme2;
+  onPick: (t: number) => void;
 }) => {
+  const ref = useRef<HTMLDivElement>(null);
+  const [hoverT, setHoverT] = useState<number | null>(null);
   if (samples.length < 2) {
     return null;
   }
@@ -94,8 +148,26 @@ const LaneChart = ({
   const x = (t: number) => ((t - t0) / span) * CHART_W;
   const y = (v: number) => ((Y_RANGE_CM - Math.max(-Y_RANGE_CM, Math.min(Y_RANGE_CM, v))) / (2 * Y_RANGE_CM)) * CHART_H;
 
-  // Kısa boşlukları (< 500 ms) çizgiyle birleştir, uzun şerit kayıplarında çizgiyi kes ve gri boya
-  const losses = laneLossSpans(samples, 500);
+  const tAtClient = (clientX: number) => {
+    const r = ref.current?.getBoundingClientRect();
+    if (!r || r.width === 0) {
+      return t0;
+    }
+    return t0 + Math.max(0, Math.min(1, (clientX - r.left) / r.width)) * span;
+  };
+
+  // Tıklanan yer bir zıplamaya ya da şerit kaybına yakınsa onu seç
+  const snap = (t: number) => {
+    const tol = span * 0.01;
+    const jump = jumps.find((i) => Math.abs(samples[i].t - t) <= tol);
+    if (jump !== undefined) {
+      return samples[jump].t;
+    }
+    const loss = losses.find((l) => t >= l.t0 - tol && t <= l.t1 + tol);
+    return loss ? (loss.t0 + loss.t1) / 2 : t;
+  };
+
+  // Kısa boşlukları (< 500 ms) çizgiyle birleştir, uzun şerit kayıplarında çizgiyi kes
   let path = '';
   let lastT: number | null = null;
   for (const s of downsample(samples, 1500)) {
@@ -108,26 +180,70 @@ const LaneChart = ({
   }
 
   const hLine = (v: number, color: string, dash?: string) => (
-    <line x1={0} x2={CHART_W} y1={y(v)} y2={y(v)} stroke={color} strokeDasharray={dash} vectorEffect="non-scaling-stroke" />
+    <line
+      x1={0}
+      x2={CHART_W}
+      y1={y(v)}
+      y2={y(v)}
+      stroke={color}
+      strokeDasharray={dash}
+      vectorEffect="non-scaling-stroke"
+    />
   );
   const label = (v: number, text: string, right = false) => (
-    <span style={{ position: 'absolute', [right ? 'right' : 'left']: 4, top: `calc(${(y(v) / CHART_H) * 100}% - 8px)`, fontSize: 10, color: theme.colors.text.secondary }}>
+    <span
+      style={{
+        position: 'absolute',
+        [right ? 'right' : 'left']: 4,
+        top: `calc(${(y(v) / CHART_H) * 100}% - 8px)`,
+        fontSize: 10,
+        color: theme.colors.text.secondary,
+        pointerEvents: 'none',
+      }}
+    >
       {text}
     </span>
   );
   const half = LANE_WIDTH_CM / 2;
 
+  const hoverIdx = hoverT === null ? null : nearestIndex(samples, hoverT);
+  const hoverSample = hoverIdx === null ? null : samples[hoverIdx];
+  const hoverLines = hoverSample === null ? null : valueAt(lines, hoverSample.t);
+  const hoverLeftPct = hoverSample === null ? 0 : (x(hoverSample.t) / CHART_W) * 100;
+
   return (
-    <div style={{ position: 'relative', width: '100%', height: CHART_H }}>
+    <div
+      ref={ref}
+      data-testid="lane-chart"
+      style={{ position: 'relative', width: '100%', height: CHART_H, cursor: 'zoom-in' }}
+      onMouseMove={(e) => setHoverT(tAtClient(e.clientX))}
+      onMouseLeave={() => setHoverT(null)}
+      onClick={(e) => onPick(snap(tAtClient(e.clientX)))}
+    >
       <svg viewBox={`0 0 ${CHART_W} ${CHART_H}`} preserveAspectRatio="none" width="100%" height={CHART_H}>
-        <rect x={0} width={CHART_W} y={y(bandCm)} height={y(-bandCm) - y(bandCm)} fill={theme.colors.success.main} opacity={0.12} />
+        <rect
+          x={0}
+          width={CHART_W}
+          y={y(bandCm)}
+          height={y(-bandCm) - y(bandCm)}
+          fill={theme.colors.success.main}
+          opacity={0.12}
+        />
+        {losses.map((l) => (
+          <rect
+            key={l.t0}
+            x={x(l.t0)}
+            width={Math.max(1, x(l.t1) - x(l.t0))}
+            y={0}
+            height={CHART_H}
+            fill={theme.colors.text.disabled}
+            opacity={0.25}
+          />
+        ))}
         {hLine(half, theme.colors.text.primary, '6 4')}
         {hLine(-half, theme.colors.text.primary, '6 4')}
         {hLine(CLIP_CM, theme.colors.warning.main, '2 3')}
         {hLine(-CLIP_CM, theme.colors.warning.main, '2 3')}
-        {losses.map((l) => (
-          <rect key={l.t0} x={x(l.t0)} width={Math.max(1, x(l.t1) - x(l.t0))} y={0} height={CHART_H} fill={theme.colors.text.disabled} opacity={0.25} />
-        ))}
         {hLine(0, theme.colors.border.medium)}
         {jumps.map((i) => (
           <line
@@ -137,15 +253,53 @@ const LaneChart = ({
             y1={0}
             y2={CHART_H}
             stroke={theme.colors.error.main}
-            opacity={0.35}
+            opacity={0.45}
             vectorEffect="non-scaling-stroke"
           />
         ))}
-        <path d={path} fill="none" stroke={theme.colors.primary.main} strokeWidth={1.5} vectorEffect="non-scaling-stroke" />
+        <path
+          d={path}
+          fill="none"
+          stroke={theme.colors.primary.main}
+          strokeWidth={1.5}
+          vectorEffect="non-scaling-stroke"
+        />
+        {hoverSample && (
+          <line
+            x1={x(hoverSample.t)}
+            x2={x(hoverSample.t)}
+            y1={0}
+            y2={CHART_H}
+            stroke={theme.colors.text.primary}
+            strokeDasharray="3 3"
+            vectorEffect="non-scaling-stroke"
+          />
+        )}
       </svg>
       {label(half, 'şerit kenarı')}
       {label(CLIP_CM, 'kırpma ±30', true)}
       {label(0, '0')}
+      {hoverSample && (
+        <div
+          data-testid="lane-chart-tooltip"
+          style={{
+            position: 'absolute',
+            top: 4,
+            left: hoverLeftPct > 60 ? undefined : `calc(${hoverLeftPct}% + 8px)`,
+            right: hoverLeftPct > 60 ? `calc(${100 - hoverLeftPct}% + 8px)` : undefined,
+            background: theme.colors.background.primary,
+            border: `1px solid ${theme.colors.border.medium}`,
+            borderRadius: theme.shape.radius.default,
+            padding: '2px 6px',
+            fontSize: 11,
+            pointerEvents: 'none',
+            whiteSpace: 'nowrap',
+          }}
+        >
+          {formatTime(hoverSample.t)} · {hoverSample.v === null ? 'şerit yok' : `${fmt(hoverSample.v)} cm`}
+          {hoverLines === null ? '' : ` · ${hoverLines} çizgi`}
+        </div>
+      )}
     </div>
   );
 };
@@ -183,7 +337,15 @@ const TopDown = ({
     <svg viewBox="-48 0 96 110" width="100%" height={170}>
       <rect x={-half - tape / 2} y={0} width={tape} height={110} fill={theme.colors.text.primary} opacity={0.8} />
       <rect x={half - tape / 2} y={0} width={tape} height={110} fill={theme.colors.text.primary} opacity={0.8} />
-      <line x1={0} x2={0} y1={0} y2={110} stroke={theme.colors.text.secondary} strokeDasharray="4 4" strokeWidth={0.6} />
+      <line
+        x1={0}
+        x2={0}
+        y1={0}
+        y2={110}
+        stroke={theme.colors.text.secondary}
+        strokeDasharray="4 4"
+        strokeWidth={0.6}
+      />
       {offsetCm === null ? (
         <text x={0} y={58} textAnchor="middle" fontSize={7} fill={theme.colors.text.secondary}>
           Şerit bulunamadı
@@ -214,39 +376,76 @@ const SteeringWheel = ({ rad, color }: { rad: number; color: string }) => {
   );
 };
 
-export const SimplePanel: React.FC<Props> = ({ data, width, height, options }) => {
+export const SimplePanel: React.FC<Props> = ({ data, width, height, options, onChangeTimeRange }) => {
   const theme = useTheme2();
   const styles = useStyles2(getStyles);
+  const [zoom, setZoom] = useState<{ from: number; to: number } | null>(null);
   const bandCm = options.goodBandCm ?? 10;
   const jumpCm = options.jumpThresholdCm ?? 10;
 
-  const signals = readSignals(data.series);
-  // Ortak veri formatı (docs/data-format.md) ile telemetry_node sütun adları
-  const laneSig = pick(signals, [/\blateral_error_m\b/i, /lateral|lane.?error|sapma|offset|deviation/i]);
-  const headingSig = pick(signals, [/\bheading_error_rad\b/i, /heading/i]);
-  const linesSig = pick(signals, [/\bline_count\b/i, /line.?count|çizgi/i]);
-  const speedSig = pick(signals, [/\bspeed_out\b/i, /\bspeed_cmd\b/i, /speed command/i, /^(?!.*odom).*(speed|hız|hiz)/i]);
-  const steerSig = pick(signals, [/\bsteering_cmd\b/i, /steer|direksiyon/i]);
+  const { numeric, text } = readData(data.series);
+  // Ortak veri formatı (docs/data-format.md): telemetry_node sütun adları ve telemetry data source etiketleri
+  const laneSig = pick(numeric, [/\blateral_error_m\b/i, /lateral|lane.?error|sapma|offset|deviation/i]);
+  const headingSig = pick(numeric, [/\bheading_error_rad\b/i, /heading/i]);
+  const linesSig = pick(numeric, [/\bline_count\b/i, /lines seen|line.?count|çizgi/i]);
+  const speedSig = pick(numeric, [
+    /\bspeed_out\b/i,
+    /speed after limiter/i,
+    /\bspeed_cmd\b/i,
+    /speed command/i,
+    /^(?!.*odom).*(speed|hız|hiz)/i,
+  ]);
+  const steerSig = pick(numeric, [/\bsteering_cmd\b/i, /steer|direksiyon/i]);
+  const stateText = pick(text, [/^state$/i]);
+  const stateCode = pick(numeric, [/\bstate_code\b/i, /^state \(/i]);
+
+  // Otonom sürüş anları: state metni ya da state_code sayısından 1/0 serisi
+  const active: Sample[] = stateText
+    ? stateText.samples.map((s) => ({ t: s.t, v: s.s === null ? null : AUTONOMOUS_STATES.includes(s.s) ? 1 : 0 }))
+    : stateCode
+      ? stateCode.samples.map((s) => ({
+          t: s.t,
+          v: s.v === null ? null : AUTONOMOUS_STATE_CODES.includes(s.v) ? 1 : 0,
+        }))
+      : [];
 
   // Sapma: pozitif = araç şerit ortasının solunda. Çizgi görülmeyen anlar "şerit yok".
   const sign = options.invertOffset ? -1 : 1;
-  const lane = laneSig
+  const laneAll = laneSig
     ? maskByLineCount(toCm(laneSig.samples), linesSig ? linesSig.samples : []).map((s) => ({
         t: s.t,
         v: s.v === null ? null : sign * s.v,
       }))
     : [];
-  const laneNow = lane.length ? lane[lane.length - 1].v : null;
-  const headingRaw = headingSig ? headingSig.samples[headingSig.samples.length - 1]?.v ?? null : null;
-  const headingRad = headingRaw === null || !headingSig ? null : sign * headingRaw * radFactor(headingSig.samples);
-  const linesNow = linesSig && linesSig.samples.length ? linesSig.samples[linesSig.samples.length - 1].v : null;
-  const jumps = findJumps(lane, jumpCm);
-  const summary = lane.length ? summarize(lane, bandCm, jumpCm) : null;
+  const lane = zoom ? laneAll.filter((s) => s.t >= zoom.from && s.t <= zoom.to) : laneAll;
+  const endT = lane.length ? lane[lane.length - 1].t : Infinity;
 
-  const speed = speedSig ? lastValid(speedSig.samples) : null;
-  const steerRaw = steerSig ? lastValid(steerSig.samples) : null;
+  const jumps = findJumps(lane, jumpCm);
+  const losses = laneLossSpans(lane, 500);
+  const useActive = options.autonomousOnly !== false && active.length > 0;
+  const segments = useActive ? splitByActive(lane, active) : [lane];
+  const activeSeconds =
+    segments.reduce((a, seg) => a + (seg.length > 1 ? seg[seg.length - 1].t - seg[0].t : 0), 0) / 1000;
+  const summary = lane.length ? summarizeSegments(segments, bandCm, jumpCm) : null;
+
+  const laneNow = lane.length ? lane[lane.length - 1].v : null;
+  const headingRaw = headingSig ? valueAt(headingSig.samples, endT) : null;
+  const headingRad = headingRaw === null || !headingSig ? null : sign * headingRaw * radFactor(headingSig.samples);
+  const linesNow = linesSig ? valueAt(linesSig.samples, endT) : null;
+  const speed = speedSig ? valueAt(speedSig.samples, endT) : null;
+  const steerRaw = steerSig ? valueAt(steerSig.samples, endT) : null;
   const steerRad = steerRaw === null || !steerSig ? null : steerRaw * radFactor(steerSig.samples);
   const limit = steerRad === null ? null : steeringAtLimit(steerRad);
+
+  // Tıklama: gerçek saatli veride dashboard'un zaman aralığını (tüm paneller), kayıt içi zamanda yalnız bu paneli yakınlaştır
+  const onPick = (t: number) => {
+    const range = { from: t - ZOOM_HALF_MS, to: t + ZOOM_HALF_MS };
+    if (isEpoch(t)) {
+      onChangeTimeRange(range);
+    } else {
+      setZoom(range);
+    }
+  };
 
   const laneColor =
     laneNow === null
@@ -315,14 +514,35 @@ export const SimplePanel: React.FC<Props> = ({ data, width, height, options }) =
       {laneSig && (
         <div className={styles.chartRow}>
           <div className={styles.card}>
-            <div className={styles.title}>
-              Sapma (cm) · yeşil bant ±{bandCm} cm · kırmızı: {jumps.length} zıplama (&gt;{jumpCm} cm/kare) · gri: şerit kaybı (≥ 0,5 sn)
+            <div className={styles.chartHeader}>
+              <div className={styles.title}>
+                Sapma (cm) · yeşil bant ±{bandCm} cm · kırmızı: {jumps.length} zıplama (&gt;{jumpCm} cm/kare) · gri:
+                şerit kaybı (≥ 0,5 sn) · tıkla: o ana yakınlaş
+              </div>
+              {zoom && (
+                <Button size="sm" variant="secondary" icon="search-minus" onClick={() => setZoom(null)}>
+                  Tümünü göster
+                </Button>
+              )}
             </div>
-            <LaneChart samples={lane} jumps={jumps} bandCm={bandCm} theme={theme} />
+            <LaneChart
+              samples={lane}
+              lines={linesSig ? linesSig.samples : []}
+              jumps={jumps}
+              losses={losses}
+              bandCm={bandCm}
+              theme={theme}
+              onPick={onPick}
+            />
           </div>
           <div className={styles.card}>
             <div className={styles.title}>Yukarıdan görünüş · şerit {fmt(LANE_WIDTH_CM)} cm</div>
-            <TopDown offsetCm={laneNow} headingRad={laneNow === null ? null : headingRad} bandCm={bandCm} theme={theme} />
+            <TopDown
+              offsetCm={laneNow}
+              headingRad={laneNow === null ? null : headingRad}
+              bandCm={bandCm}
+              theme={theme}
+            />
           </div>
         </div>
       )}
@@ -330,7 +550,15 @@ export const SimplePanel: React.FC<Props> = ({ data, width, height, options }) =
       {/* Sürüş karnesi */}
       {summary && (
         <div className={styles.card}>
-          <div className={styles.title}>Sürüş karnesi (seçili zaman aralığı)</div>
+          <div className={styles.title}>
+            Sürüş karnesi ·{' '}
+            {useActive
+              ? `yalnızca otonom sürüş (DRIVE / SLOW_DOWN), ${fmt(activeSeconds, 0)} sn`
+              : active.length
+                ? 'tüm kayıt'
+                : 'tüm kayıt (durum verisi yok)'}
+            {zoom ? ' · yakınlaştırılmış aralık' : ''}
+          </div>
           <div className={styles.tiles}>
             {tile(`Şeritte kalma (< ${bandCm} cm)`, `%${fmt(summary.inBandPct)}`, summary.inBandPct >= 80)}
             {tile('Şerit bulunma', `%${fmt(summary.validPct)}`, summary.validPct >= 95)}
@@ -345,7 +573,9 @@ export const SimplePanel: React.FC<Props> = ({ data, width, height, options }) =
         </div>
       )}
 
-      <div className={styles.footer}>Developed by Şevval Boyraz · AutoTrack AI</div>
+      <div className={styles.footer} data-testid="lane-panel-developer">
+        Developed by Şevval Boyraz · AutoTrack AI · Fall 2026
+      </div>
     </div>
   );
 };
@@ -369,6 +599,12 @@ const getStyles = (theme: GrafanaTheme2) => ({
     @media (max-width: 700px) {
       grid-template-columns: 1fr;
     }
+  `,
+  chartHeader: css`
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: ${theme.spacing(1)};
   `,
   card: css`
     background: ${theme.colors.background.secondary};

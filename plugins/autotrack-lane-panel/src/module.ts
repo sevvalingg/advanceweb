@@ -17,6 +17,12 @@ export const plugin = new PanelPlugin<SimpleOptions>(SimplePanel).setPanelOption
       defaultValue: 10,
     })
     .addBooleanSwitch({
+      path: 'autonomousOnly',
+      name: 'Karneyi yalnızca otonom sürüşten hesapla',
+      description: 'Araç DRIVE ya da SLOW_DOWN durumundayken (state / state_code) ölçülen anları sayar',
+      defaultValue: true,
+    })
+    .addBooleanSwitch({
       path: 'invertOffset',
       name: 'Sapma işaretini ters çevir',
       description: 'Veri kaynağında pozitif sapma araç sağda demekse açın (ortak formatta pozitif = araç solda)',

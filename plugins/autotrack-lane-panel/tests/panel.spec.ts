@@ -1,35 +1,28 @@
 import { test, expect } from '@grafana/plugin-e2e';
 
-test('should display "No data" in case panel data is empty', async ({
-  gotoPanelEditPage,
-  readProvisionedDashboard,
-}) => {
-  const dashboard = await readProvisionedDashboard({ fileName: 'dashboard.json' });
-  const panelEditPage = await gotoPanelEditPage({ dashboard, id: '2' });
-  await expect(panelEditPage.panel.locator).toContainText('No data');
-});
-
-test('should display circle when data is passed to the panel', async ({
-  panelEditPage,
-  readProvisionedDataSource,
-  page,
-}) => {
-  const ds = await readProvisionedDataSource({ fileName: 'datasources.yml' });
-  await panelEditPage.datasource.set(ds.name);
-  await panelEditPage.setVisualization('Lane');
-  await expect(page.getByTestId('simple-panel-circle')).toBeVisible();
-});
-
-test('should display series counter when "Show series counter" option is enabled', async ({
-  gotoPanelEditPage,
+// The provisioned dashboard shows three clips of the real 23 November track day (TestData "CSV content").
+test('shows the developer name and the lane chart with real track data', async ({
+  gotoDashboardPage,
   readProvisionedDashboard,
   page,
 }) => {
   const dashboard = await readProvisionedDashboard({ fileName: 'dashboard.json' });
-  const panelEditPage = await gotoPanelEditPage({ dashboard, id: '1' });
-  const options = panelEditPage.getCustomOptions('Lane');
-  const showSeriesCounter = options.getSwitch('Show series counter');
+  await gotoDashboardPage(dashboard);
+  await expect(page.getByTestId('lane-panel-developer').first()).toContainText('Developed by Şevval Boyraz');
+  await expect(page.getByTestId('lane-chart').first()).toBeVisible();
+  await expect(page.getByText(/yalnızca otonom sürüş/).first()).toBeVisible();
+});
 
-  await showSeriesCounter.check();
-  await expect(page.getByTestId('simple-panel-series-counter')).toBeVisible();
+test('clicking the chart zooms in and "Tümünü göster" resets it', async ({
+  gotoDashboardPage,
+  readProvisionedDashboard,
+  page,
+}) => {
+  const dashboard = await readProvisionedDashboard({ fileName: 'dashboard.json' });
+  await gotoDashboardPage(dashboard);
+  await page.getByTestId('lane-chart').first().click();
+  const reset = page.getByRole('button', { name: /Tümünü göster/ }).first();
+  await expect(reset).toBeVisible();
+  await reset.click();
+  await expect(page.getByRole('button', { name: /Tümünü göster/ })).toHaveCount(0);
 });

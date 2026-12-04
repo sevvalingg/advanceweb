@@ -114,23 +114,91 @@ export interface LaneSummary {
 
 /** analyze_run.py'deki sürüş karnesinin tarayıcı versiyonu. Girdi santimetre cinsinden olmalı. */
 export function summarize(samples: Sample[], bandCm: number, jumpThresholdCm: number): LaneSummary {
-  const valid = samples.map((s) => s.v).filter(isNum);
+  return summarizeSegments([samples], bandCm, jumpThresholdCm);
+}
+
+/**
+ * Birden çok kesintisiz bölümün (örneğin yalnızca otonom sürüş anlarının) ortak karnesi.
+ * Zıplama ve şerit kaybı her bölümün içinde ayrı aranır; bölümler arası geçişler zıplama sayılmaz.
+ */
+export function summarizeSegments(segments: Sample[][], bandCm: number, jumpThresholdCm: number): LaneSummary {
+  const all = segments.flat();
+  const valid = all.map((s) => s.v).filter(isNum);
   const abs = valid.map((v) => Math.abs(v)).sort((a, b) => a - b);
   const n = abs.length;
   const pct = (part: number, whole: number) => (whole > 0 ? (part / whole) * 100 : 0);
 
   return {
-    samples: samples.length,
-    validPct: pct(n, samples.length),
+    samples: all.length,
+    validPct: pct(n, all.length),
     inBandPct: pct(abs.filter((a) => a < bandCm).length, n),
     meanAbsCm: n ? abs.reduce((a, b) => a + b, 0) / n : 0,
     rmsCm: n ? Math.sqrt(valid.reduce((a, v) => a + v * v, 0) / n) : 0,
     p95Cm: n ? abs[Math.min(n - 1, Math.ceil(n * 0.95) - 1)] : 0,
     maxAbsCm: n ? abs[n - 1] : 0,
     clippedPct: pct(abs.filter((a) => a >= CLIP_CM - 0.5).length, n),
-    jumps: findJumps(samples, jumpThresholdCm).length,
-    laneLosses: countLaneLosses(samples),
+    jumps: segments.reduce((a, seg) => a + findJumps(seg, jumpThresholdCm).length, 0),
+    laneLosses: segments.reduce((a, seg) => a + countLaneLosses(seg), 0),
   };
+}
+
+/** Bir ölçüm için, zamanı ondan önce ya da aynı olan en son referans değeri (iki işaretçiyle, sıralı veri). */
+function alignLatest(samples: Sample[], ref: Sample[]): Array<number | null> {
+  let j = -1;
+  return samples.map((s) => {
+    while (j + 1 < ref.length && ref[j + 1].t <= s.t) {
+      j++;
+    }
+    return j >= 0 ? ref[j].v : null;
+  });
+}
+
+/**
+ * Ölçümleri, active serisi 1 olan kesintisiz bölümlere ayırır (örneğin otonom sürüş anları).
+ * active serisi boşsa tüm ölçümler tek bölüm sayılır.
+ */
+export function splitByActive(samples: Sample[], active: Sample[]): Sample[][] {
+  if (!active.length) {
+    return [samples];
+  }
+  const flags = alignLatest(samples, active);
+  const segments: Sample[][] = [];
+  let cur: Sample[] = [];
+  samples.forEach((s, i) => {
+    if (flags[i] === 1) {
+      cur.push(s);
+    } else if (cur.length) {
+      segments.push(cur);
+      cur = [];
+    }
+  });
+  if (cur.length) {
+    segments.push(cur);
+  }
+  return segments;
+}
+
+/** Otonom sürüş durumları (karar düğümünün aracı sürdüğü anlar). */
+export const AUTONOMOUS_STATES = ['DRIVE', 'SLOW_DOWN'];
+/** Data source'un state_code kodlaması: 0 STOP, 1 DRIVE, 2 SLOW_DOWN, 3 MANUAL_OVERRIDE. */
+export const AUTONOMOUS_STATE_CODES = [1, 2];
+
+/** Zaman sırasındaki en yakın ölçümün indeksi (ikili arama). */
+export function nearestIndex(samples: Sample[], t: number): number {
+  let lo = 0;
+  let hi = samples.length - 1;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (samples[mid].t < t) {
+      lo = mid + 1;
+    } else {
+      hi = mid;
+    }
+  }
+  if (lo > 0 && Math.abs(samples[lo - 1].t - t) < Math.abs(samples[lo].t - t)) {
+    return lo - 1;
+  }
+  return lo;
 }
 
 /**
@@ -141,14 +209,8 @@ export function maskByLineCount(lane: Sample[], lines: Sample[]): Sample[] {
   if (!lines.length) {
     return lane;
   }
-  let j = -1;
-  return lane.map((s) => {
-    while (j + 1 < lines.length && lines[j + 1].t <= s.t) {
-      j++;
-    }
-    const count = j >= 0 ? lines[j].v : null;
-    return count === 0 ? { t: s.t, v: null } : s;
-  });
+  const counts = alignLatest(lane, lines);
+  return lane.map((s, i) => (counts[i] === 0 ? { t: s.t, v: null } : s));
 }
 
 /** Grafik için en fazla maxPoints ölçüm bırakır (zıplamaları kaybetmemek için indeksleri korur). */

@@ -1,117 +1,118 @@
-# Grafana panel plugin template
+# AutoTrack Lane panel
 
-This template is a starting point for building a panel plugin for Grafana.
+Grafana panel plugin for **AutoTrack AI**, our NVIDIA Jetson autonomous car. It shows how well the car
+follows its lane: the lane offset over time with the moments where the lane measurement jumps or is lost,
+a top-down view of the car in the 67.5 cm lane, speed, steering, and a drive scorecard computed in the browser.
 
-## What are Grafana panel plugins?
+**Developer:** Şevval Boyraz (shown in the panel footer: *Developed by Şevval Boyraz · AutoTrack AI · Fall 2026*).
 
-Panel plugins allow you to add new types of visualizations to your dashboard, such as maps, clocks, pie charts, lists, and more.
+![Lane panel with the 23 November track data](../../docs/lane-panel-03-dashboard.png)
 
-Use panel plugins when you want to do things like visualize data returned by data source queries, navigate between dashboards, or control external systems (such as smart home devices).
+## What it shows
 
-## Getting started
+| Part | What it means |
+|---|---|
+| **Lane offset** | Current offset in cm, coloured green (< 10 cm), orange (< 30 cm) or red, with "car left / right" and the number of lane lines the camera sees. "Şerit yok" when no line is seen. |
+| **Speed** | Speed after the speed limiter (`speed_out`); `odom_speed_mps` is not used because the VESC reports it unreliably at low speed. |
+| **Steering** | Steering command in rad and degrees with a turning wheel. The card turns orange when the command reaches the measured limits of the car (+0.31 rad left, −0.26 rad right). |
+| **Offset chart** | Green band: ±10 cm. Dashed lines: lane edges (±33.75 cm). Dotted orange lines: ±30 cm, where the old lane measurement was clipped. **Red lines: jumps**, where two consecutive measurements differ by more than 10 cm (at 0.3 m/s the car cannot move that far in one frame, so this is a measurement error). **Grey areas: lane lost** for at least 0.5 s. |
+| **Top-down view** | The car drawn inside the 67.5 cm lane at its offset, turned by the heading error. |
+| **Drive scorecard** | The browser version of the team's `analyze_run.py`: time within ±10 cm, lane found %, mean / RMS / 95th percentile / max offset, % at the clipping limit, number of jumps and lane losses. By default it counts only the moments when the car drives itself (`DRIVE` / `SLOW_DOWN`), because waiting and manual driving would distort the numbers. |
 
-### Frontend
+## Interactivity
 
-1. Install dependencies
+- **Hover** over the chart: time, offset and number of lane lines at that moment.
+- **Click** on the chart: zoom to ±5 s around that moment. A click near a jump or a lane loss snaps to it.
+  - With the telemetry data source (real clock time) the **whole dashboard** zooms, so the other panels show
+    the same moment.
+  - With a recorded CSV (time since the start of the run) only this panel zooms; **Tümünü göster** resets it.
+- The layout adapts to the panel size (cards wrap, the top-down view moves under the chart on narrow panels).
 
-   ```bash
-   npm install
-   ```
+## Data
 
-2. Build plugin in development mode and run in watch mode
+The panel finds every value by name, so it works with both data paths of the project:
 
-   ```bash
-   npm run dev
-   ```
+| Value | telemetry_node column ([`docs/data-format.md`](../../docs/data-format.md)) | Label from the AutoTrack telemetry data source |
+|---|---|---|
+| Lane offset | `lateral_error_m` | Lateral error (+ = lane centre right) |
+| Heading error | `heading_error_rad` | Heading error |
+| Lane lines seen | `line_count` | Lane lines seen |
+| Speed | `speed_out` (fallback `speed_cmd`) | Speed after limiter |
+| Steering | `steering_cmd` (rad or degrees, detected from the values) | Steering command |
+| Driving state | `state` (text) | State (0 STOP, 1 DRIVE, 2 SLOW_DOWN, 3 MANUAL) |
+| Time | Grafana time field, or `t_s` / `time_ms` | Grafana time field |
 
-3. Build plugin in production mode
+**Sign convention:** `lateral_error_m > 0` means the lane centre is to the right of the car, i.e. the **car is
+left** of the centre. The panel draws it that way. Moments with `line_count = 0` count as "lane lost", not as
+an offset of 0.
 
-   ```bash
-   npm run build
-   ```
+## Options
 
-4. Run the tests (using Jest)
+| Option | Default | |
+|---|---|---|
+| İyi bölge (cm) | 10 | Width of the green band and of "within the lane" in the scorecard |
+| Zıplama eşiği (cm) | 10 | A change larger than this between two measurements is marked as a jump |
+| Karneyi yalnızca otonom sürüşten hesapla | on | Count only `DRIVE` / `SLOW_DOWN` moments in the scorecard |
+| Sapma işaretini ters çevir | off | For a data source whose positive offset means "car right" |
 
-   ```bash
-   # Runs the tests and watches for changes, requires git init first
-   npm run test
+## Run it
 
-   # Exits after running all the tests
-   npm run test:ci
-   ```
+On its own, with three clips of the real 23 November track day (Grafana's TestData "CSV content"):
 
-5. Spin up a Grafana instance and run the plugin inside it (using Docker)
+```bash
+cd plugins/autotrack-lane-panel
+npm install
+npm run build        # or: npm run dev (rebuilds on every change)
+docker compose up -d
+```
 
-   ```bash
-   npm run server
-   ```
+Open <http://localhost:3000> → Dashboards → **AutoTrack Lane panel (23 Kasım pist verisi)**.
 
-6. Run the E2E tests (using Playwright)
+Together with the data source and the debug panel, reading the same run live over the telemetry data source:
+see **"All panels together"** in the [main README](../../README.md). Only one Grafana can use port 3000, so stop
+this one first with `docker compose down`.
 
-   ```bash
-   # Spins up a Grafana instance first that we tests against
-   npm run server
+## Tests
 
-   # If you wish to start a certain Grafana version. If not specified will use latest by default
-   GRAFANA_VERSION=11.3.0 npm run server
+```bash
+npm run test:ci      # 22 unit tests
+npm run e2e          # 2 end-to-end tests against a running Grafana (docker compose up -d first)
+```
 
-   # Starts the tests
-   npm run e2e
-   ```
+- `src/laneMetrics.test.ts` (17): unit conversion (m → cm, rad / degrees), steering limits, jump detection,
+  lane-loss spans (≥ 0.5 s), masking with `line_count`, scorecard, splitting into autonomous segments.
+- `src/components/SimplePanel.test.tsx` (5): developer name, offset and direction, autonomous-only scorecard and
+  jump count, click zoom and reset, hover tooltip.
+- `tests/panel.spec.ts` (2): the provisioned dashboard shows the name and the chart; click zoom works in Grafana.
 
-7. Run the linter
+The calculations are in `src/laneMetrics.ts`, separate from the React code, so they are tested without Grafana.
 
-   ```bash
-   npm run lint
+## What it showed on the real data
 
-   # or
+The panel was built while the team was fixing the lane detection of the car, and it shows the problems the
+team's test report (WP8) describes:
 
-   npm run lint:fix
-   ```
+- In the curve clip of 23 November (t 220–255 s) the lane measurement **jumps 16 times** by more than 10 cm in
+  one frame and the lane is lost 4 times for ≥ 0.5 s; only 64 % of the time is within ±10 cm.
+- In the busiest 2 minutes of autonomous driving the camera sees one lane line in some frames and none in the
+  next, so the lane is found only ~40 % of the time, and the car drives about 12 cm right of the centre.
 
-# Distributing your plugin
+These are the two open lane problems of the car (measurement jumps and the lane node dropping its output).
 
-When distributing a Grafana plugin either within the community or privately the plugin must be signed so the Grafana application can verify its authenticity. This can be done with the `@grafana/sign-plugin` package.
+## Bonus claims (Şevval Boyraz)
 
-_Note: It's not necessary to sign a plugin during development. The docker development environment that is scaffolded with `@grafana/create-plugin` caters for running the plugin without a signature._
+| Category | What the lane panel does |
+|---|---|
+| Panel ops | Renders real data from a Grafana query (telemetry data source or TestData CSV); 4 panel options; hover tooltip and click-to-zoom (dashboard time range or panel-local); responsive layout; scorecard and jump / lane-loss detection computed in the browser |
+| Datasource usage | Reads the group's telemetry data source in the "AutoTrack – Tüm paneller" dashboard |
+| Test | 22 unit tests and 2 end-to-end tests |
+| Documentation | This README |
 
-## Initial steps
+## Screenshots
 
-Before signing a plugin please read the Grafana [plugin publishing and signing criteria](https://grafana.com/legal/plugins/#plugin-publishing-and-signing-criteria) documentation carefully.
-
-`@grafana/create-plugin` has added the necessary commands and workflows to make signing and distributing a plugin via the grafana plugins catalog as straightforward as possible.
-
-Before signing a plugin for the first time please consult the Grafana [plugin signature levels](https://grafana.com/legal/plugins/#what-are-the-different-classifications-of-plugins) documentation to understand the differences between the types of signature level.
-
-1. Create a [Grafana Cloud account](https://grafana.com/signup).
-2. Make sure that the first part of the plugin ID matches the slug of your Grafana Cloud account.
-   - _You can find the plugin ID in the `plugin.json` file inside your plugin directory. For example, if your account slug is `acmecorp`, you need to prefix the plugin ID with `acmecorp-`._
-3. Create a Grafana Cloud API key with the `PluginPublisher` role.
-4. Keep a record of this API key as it will be required for signing a plugin
-
-## Signing a plugin
-
-### Using Github actions release workflow
-
-If the plugin is using the github actions supplied with `@grafana/create-plugin` signing a plugin is included out of the box. The [release workflow](./.github/workflows/release.yml) can prepare everything to make submitting your plugin to Grafana as easy as possible. Before being able to sign the plugin however a secret needs adding to the Github repository.
-
-1. Please navigate to "settings > secrets > actions" within your repo to create secrets.
-2. Click "New repository secret"
-3. Name the secret "GRAFANA_API_KEY"
-4. Paste your Grafana Cloud API key in the Secret field
-5. Click "Add secret"
-
-#### Push a version tag
-
-To trigger the workflow we need to push a version tag to github. This can be achieved with the following steps:
-
-1. Run `npm version <major|minor|patch>`
-2. Run `git push origin main --follow-tags`
-
-## Learn more
-
-Below you can find source code for existing app plugins and other related documentation.
-
-- [Basic panel plugin example](https://github.com/grafana/grafana-plugin-examples/tree/master/examples/panel-basic#readme)
-- [`plugin.json` documentation](https://grafana.com/developers/plugin-tools/reference/plugin-json)
-- [How to sign a plugin?](https://grafana.com/developers/plugin-tools/publish-a-plugin/sign-a-plugin)
+| | |
+|---|---|
+| First build: the plugin loads and shows the name | ![](../../docs/lane-panel-01-first-build.png) |
+| Speed and steering from the telemetry data source | ![](../../docs/lane-panel-02-speed-steering.png) |
+| 23 November track data | ![](../../docs/lane-panel-03-dashboard.png) |
+| All panels together | ![](../../docs/lane-panel-04-all-panels.png) |

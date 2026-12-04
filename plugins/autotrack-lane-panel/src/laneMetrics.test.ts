@@ -1,4 +1,16 @@
-import { countLaneLosses, findJumps, maskByLineCount, radFactor, Sample, steeringAtLimit, summarize, toCm } from './laneMetrics';
+import {
+  countLaneLosses,
+  findJumps,
+  maskByLineCount,
+  nearestIndex,
+  radFactor,
+  Sample,
+  splitByActive,
+  steeringAtLimit,
+  summarize,
+  summarizeSegments,
+  toCm,
+} from './laneMetrics';
 
 const s = (values: Array<number | null>): Sample[] => values.map((v, i) => ({ t: i * 66, v }));
 
@@ -71,5 +83,36 @@ describe('maskByLineCount', () => {
   });
   it('çizgi sayısı yoksa ölçümlere dokunmaz', () => {
     expect(maskByLineCount(s([0.1]), []).map((x) => x.v)).toEqual([0.1]);
+  });
+});
+
+describe('splitByActive', () => {
+  it('yalnızca otonom anları kesintisiz bölümlere ayırır', () => {
+    const lane = s([1, 2, 3, 4, 5, 6]);
+    const active = s([1, 1, 0, 0, 1, 1]);
+    expect(splitByActive(lane, active).map((seg) => seg.map((x) => x.v))).toEqual([
+      [1, 2],
+      [5, 6],
+    ]);
+  });
+  it('durum verisi yoksa tüm kaydı tek bölüm sayar', () => {
+    expect(splitByActive(s([1, 2]), [])).toHaveLength(1);
+  });
+});
+
+describe('summarizeSegments', () => {
+  it('bölümler arası geçişi zıplama saymaz', () => {
+    const segments = [s([0, 1]), s([30, 31])];
+    expect(summarizeSegments(segments, 10, 10).jumps).toBe(0);
+    expect(summarize(s([0, 1, 30, 31]), 10, 10).jumps).toBe(1);
+  });
+});
+
+describe('nearestIndex', () => {
+  it('verilen zamana en yakın ölçümü bulur', () => {
+    const x = s([0, 0, 0, 0]); // t: 0, 66, 132, 198
+    expect(nearestIndex(x, 70)).toBe(1);
+    expect(nearestIndex(x, 120)).toBe(2);
+    expect(nearestIndex(x, 999)).toBe(3);
   });
 });
