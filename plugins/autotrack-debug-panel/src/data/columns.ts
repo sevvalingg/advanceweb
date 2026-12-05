@@ -24,13 +24,15 @@ export const TIME_COLUMNS: Array<{ name: string; toMs: number }> = [
 ];
 
 /**
- * Other names the same value may have: the first draft of the shared format, and the readable
- * labels the current data source gives its fields (for example "Camera frames per second").
+ * Other names the same value may have: the readable labels the AutoTrack telemetry data source gives
+ * numeric topics (mock-server/server.ts, for example "Detector results per second"), and the names of
+ * the first draft of the shared format. The data source names its text fields state, reasons and
+ * detections, the same as the CSV columns.
  */
 export const ALIASES: Partial<Record<ColumnId, string[]>> = {
   camera_fps: ['Camera frames per second', 'Camera FPS'],
-  detections_fps: ['perception_fps'],
-  detection_latency_ms: ['perception_latency_ms'],
+  detections_fps: ['Detector results per second', 'perception_fps'],
+  detection_latency_ms: ['Detection latency', 'perception_latency_ms'],
   detections: ['detection_class'],
 };
 

@@ -13,7 +13,7 @@ without converting it, and the panel does not depend on one data source:
 - with the AutoTrack telemetry data source, once it serves these columns;
 - with Grafana's built-in **TestData** data source and a recorded CSV pasted into a "CSV content" query.
 
-The provisioned dashboard uses the second way with two real clips from the 23 November track day.
+The provisioned dashboard uses the second way with three real clips from the 23 November track day.
 
 ## What it shows
 
@@ -30,10 +30,81 @@ Time comes from `t_s` (seconds since the start of the run), `time_ms`, or a Graf
 When a column is missing the panel says so ("No `task` column in this data") instead of showing an empty
 value, because a missing value and a value of 0 mean different things.
 
-**Panel options:** FPS target, latency warning (ms), show state timeline, show alerts.
+**Panel options:** FPS target, latency warning (ms), show state timeline, show alerts, show AI anomalies.
 
-**Planned:** the AI part, a TF.js autoencoder that runs in the browser and marks moments where lane
-following or steering behaves abnormally, and a summary of where the car struggles.
+## AI: anomaly detection with a TF.js autoencoder
+
+The bottom part of the panel runs a small neural network **in the browser** (TensorFlow.js) that marks
+moments where the car's autonomous driving looks unusual, and compares them with the lane panel's
+hand-written rules.
+
+**How it works**
+
+1. **Input.** Only autonomous driving is used: `state` DRIVE or SLOW_DOWN (or `state_code` 1 or 2) and
+   `manual` not 1. Each row gives six numbers, scaled to about [-1, 1]: lateral error (÷ 30 cm), steering
+   (÷ 0.34 rad, the steering limit), steering change since the previous row (÷ 0.1 rad), heading error
+   (÷ 0.3 rad), lines seen (÷ 2) and `speed_out` (÷ 0.5 m/s). A row with `line_count` 0 has no lateral error.
+2. **Windows.** 10 rows (1 s) in a row make one window of 60 numbers; the window moves one row at a time.
+3. **Autoencoder.** 60 → 24 → 6 → 24 → 60 (dense, ReLU). It is trained to reproduce its input through the
+   6-number bottleneck, so it learns what normal driving looks like. A window it cannot reproduce well
+   (high mean squared error) is unusual.
+4. **Threshold.** The 99th percentile of the errors on the training windows. The panel uses an
+   **ensemble of 5** models trained from different random starts; each window's error is divided by each
+   model's threshold and the ratios are averaged. **Score > 1 = anomaly** (dashed line in the panel).
+5. **Events.** Flagged windows less than 0.5 s apart become one event.
+
+**Compared with the lane panel's rules** (`plugins/autotrack-lane-panel/src/laneMetrics.ts`, same
+autonomous segments): a _jump_ is a lateral error change of more than 10 cm between two rows, a _lane loss_
+is at least 0.5 s without a lane measurement. The change of the lateral error between two rows is
+deliberately **not** an input of the autoencoder, so it is not handed the jump rule. Two events count as
+the same moment when they overlap or are less than 0.5 s apart.
+
+**Pretrained model.** `src/ai/pretrained.json` (5 × 3 210 weights) is trained by `scripts/train-ai.ts` on
+the 23 November track day, autonomous driving with **t ≥ 500 s only**. Everything before 500 s, including
+the curve lane loss and steering oscillation clips in the dashboard, is unseen data. TensorFlow.js
+(about 1 MB) and the model are loaded as separate chunks only when the AI part is shown.
+
+**Retrain in browser.** The button trains one new autoencoder on the data on screen (30 epochs) and shows
+its progress. Its threshold is the 99th percentile of its own errors, so it shows what is unusual
+_within this recording_, not compared with 23 November.
+
+### Results on the held-out part (23 November, t < 500 s)
+
+`node --experimental-strip-types scripts/train-ai.ts` (2 620 test windows, 103 rule events: 63 jumps,
+40 lane losses):
+
+| model                       | test windows flagged | AE events | rule events inside an AE event | AE events with a rule event | AE only |
+| --------------------------- | -------------------- | --------- | ------------------------------ | --------------------------- | ------- |
+| seed 0                      | 268 (10.2 %)         | 33        | 83 / 103                       | 26 / 33                     | 7       |
+| seed 1                      | 198 (7.6 %)          | 27        | 70 / 103                       | 20 / 27                     | 7       |
+| seed 2                      | 169 (6.5 %)          | 21        | 65 / 103                       | 17 / 21                     | 4       |
+| seed 3                      | 188 (7.2 %)          | 23        | 68 / 103                       | 18 / 23                     | 5       |
+| seed 4                      | 180 (6.9 %)          | 23        | 68 / 103                       | 17 / 23                     | 6       |
+| **ensemble of 5 (shipped)** | 189 (7.2 %)          | **17**    | **66 / 103**                   | **15 / 17**                 | **2**   |
+
+The training shuffle is not seeded, so a new run gives numbers a few counts different.
+
+What this shows:
+
+- **Most of what the autoencoder marks is real trouble.** 15 of its 17 events contain a jump or a lane loss,
+  although it was never told about either. The longest ones are the steering oscillations in the curves
+  (t 340–347 s and 359–368 s): steering swinging between −0.34 and +0.34 rad, lateral error from −43 to
+  +47 cm.
+- **It finds something the rules cannot see.** The two events without a rule event (t ≈ 107 s and 168 s;
+  single models found them in 3 of 5 seeds) are frames where the **steering command jumps from 0 to about
+  0.33 rad (the limit) in one row while the lateral error stays at −14 cm**. The jump rule only looks at
+  the lateral error, so it misses them.
+- **The rules catch what the autoencoder accepts as normal.** Most rule events it misses are short lane
+  losses between t 72 s and 208 s. There, lane detection flickers between 1 and 0 lines every frame for about
+  two minutes and the steering command drops to 0 whenever the lane is lost. Inside a 1 s window this
+  pattern repeats all the time, so the autoencoder reconstructs it fairly well. A rule is better at
+  counting a known, repeated failure; the autoencoder is better at spotting a sudden, unusual one. **The two
+  are complementary.**
+- **Where the car struggles.** The panel counts events by the decision node's reason at the event's peak,
+  per minute of driving with that reason (the decision node does not report course tasks yet). With
+  23 November alone the numbers are too small to conclude: on the held-out part "engel yaklasiyor" has
+  3 events in 21 s and "yol acik" 14 in 244 s, but over the whole run the order reverses. More track days
+  are needed before this summary means something.
 
 ## Run it
 
@@ -49,13 +120,15 @@ restart Grafana (`docker compose restart`).
 
 ## Track data
 
-`provisioning/data/` holds two clips of the **real** 23 November track recording, prepared by Esma from the
+`provisioning/data/` holds four clips of the **real** 23 November track recording, prepared by Esma from the
 `ros2 bag` of that day in telemetry_node's format:
 
-| File                                     | Shows                                                        |
-| ---------------------------------------- | ------------------------------------------------------------ |
-| `04_dur_levhasi.csv` (t 745–775 s)       | `sign_stop` detected, STOP "dur levhasi"                     |
-| `02_viraj_serit_kaybi.csv` (t 220–255 s) | one lane line lost in a curve: SLOW_DOWN, STOP "serit kayip" |
+| File                                       | Shows                                                                               |
+| ------------------------------------------ | ----------------------------------------------------------------------------------- |
+| `04_dur_levhasi.csv` (t 745–775 s)         | `sign_stop` detected, STOP "dur levhasi"                                            |
+| `02_viraj_serit_kaybi.csv` (t 220–255 s)   | one lane line lost in a curve: SLOW_DOWN, STOP "serit kayip"                        |
+| `03_direksiyon_salinimi.csv` (t 335–380 s) | steering oscillation in the second curve, then manual takeover (AI panel)           |
+| `01_duz_yol_normal.csv` (t 730–744 s)      | normal driving on a straight; used in the tests (the autoencoder flags little here) |
 
 They are embedded in the dashboard's TestData queries. In this recording `camera_fps` is empty (the camera
 was not recorded) and the decision node does not write course tasks, so those parts of the panel say so.
@@ -63,7 +136,9 @@ was not recorded) and the decision node does not write course tasks, so those pa
 ## Tests
 
 ```bash
-npm run test:ci      # 19 unit tests: reading columns, reasons, detections, states, alerts, the real clips, rendering
+npm run test:ci      # 42 unit tests: columns, reasons, detections, states, alerts, real clips, rendering, and the AI part
+                     # (features, rules, events, model save/load and training, the pretrained model on unseen clips)
+node --experimental-strip-types scripts/train-ai.ts   # retrain src/ai/pretrained.json and print the results table (Node 22.6+)
 npm run e2e          # end-to-end tests with Grafana running (docker compose up)
 ```
 
@@ -73,3 +148,13 @@ Two changes to the scaffold's test setup, both outside `.config/`:
   Node 24 loads them directly, but on Node 20 and 22 Jest failed with "Must use import to load ES Module".
 - `jest-setup.js` removes `MessageChannel` before React loads. React 19's scheduler otherwise keeps a
   channel open and Jest never exits after the tests have passed.
+
+## Bonus claims (Meryem Betül Abdulrahman)
+
+| Category       | What this panel does                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| -------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Panel ops      | One panel for the car's software: decision node state with its reason and a timeline of state changes, detection rate against NFR-02 (15 FPS) and latency, the most confident of several detections per frame, alerts frame, course tasks when available. Reads columns by name, so it works with a recorded `telemetry_node` CSV through TestData **and** with the telemetry data source (its text fields and readable labels). Says which column is missing instead of showing an empty value as real. 5 panel options.                                                                                       |
+| AI             | TF.js autoencoder **running in the browser**: 1 s windows of six driving signals, ensemble of 5 models pretrained on part of the 23 November track day, "Retrain in browser" with live epoch progress, TensorFlow.js loaded only when the AI part is shown. Compared with the lane panel's rule-based detection on **held-out data**: 66 / 103 rule events found, 15 / 17 of its events confirmed by a rule, and steering spikes that the rules cannot see. Limits written down (see [AI](#ai-anomaly-detection-with-a-tfjs-autoencoder)). Training and evaluation are reproducible with `scripts/train-ai.ts`. |
+| Test           | 42 unit tests (columns, data source frames, reasons, detections, states, alerts, the AI features, rules, events, model save/load and training, the pretrained model on unseen clips and on the held-out part of the run) and 4 end-to-end tests, including one that loads TensorFlow.js in Grafana.                                                                                                                                                                                                                                                                                                             |
+| Documentation  | This README and [`docs/data-format.md`](../../docs/data-format.md), the shared CSV format the three plugins agreed on.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| Very big bonus | Runs on real data from our own autonomous vehicle (23 November track day). It showed that the detector runs at about 12 FPS, below the 15 FPS target, and that the steering command sometimes jumps to its limit in one frame while the lane error does not change.                                                                                                                                                                                                                                                                                                                                             |

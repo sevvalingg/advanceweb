@@ -58,8 +58,8 @@ export function parseReasons(text: string | null | undefined): string[] {
 }
 
 /**
- * `sign_stop:0.95 light_red:0.80` → two detections, most confident first. Objects are separated by
- * spaces in telemetry_node's CSV; `;` and `,` are accepted too, so either way of writing it works.
+ * `light_red:0.91 sign_stop:0.88` → two detections, most confident first. telemetry_node separates the
+ * objects with one space (docs/data-format.md); `;` and `,` are accepted too, for older test files.
  */
 export function parseDetections(text: string | null | undefined): DetectionItem[] {
   return (text ?? '')
