@@ -20,9 +20,9 @@ function csvFrame() {
   });
 }
 
-function renderPanel(options = {}) {
+function renderPanel(options = {}, annotations?: any[]) {
   const props: any = {
-    data: { series: [csvFrame()], state: LoadingState.Done, timeRange: getDefaultTimeRange() },
+    data: { series: [csvFrame()], annotations, state: LoadingState.Done, timeRange: getDefaultTimeRange() },
     width: 900,
     height: 600,
     options: { goodBandCm: 10, jumpThresholdCm: 10, invertOffset: false, autonomousOnly: true, ...options },
@@ -65,5 +65,24 @@ describe('SimplePanel', () => {
     renderPanel();
     fireEvent.mouseMove(screen.getByTestId('lane-chart'), { clientX: 0 });
     expect(screen.getByTestId('lane-chart-tooltip')).toHaveTextContent('cm');
+  });
+
+  it('çizgi sayısına göre tabloyu ve karne kopyalama düğmesini gösterir', () => {
+    renderPanel();
+    expect(screen.getByTestId('lane-line-breakdown')).toHaveTextContent('Görülen çizgi sayısına göre');
+    expect(screen.getByRole('button', { name: /Karneyi kopyala/ })).toBeInTheDocument();
+  });
+
+  it('dashboard olaylarını grafikteki ipucunda gösterir', () => {
+    const events = toDataFrame({
+      fields: [
+        { name: 'time', type: FieldType.time, values: [100000] },
+        { name: 'title', type: FieldType.string, values: ['DRIVE → STOP'] },
+        { name: 'text', type: FieldType.string, values: ['STOP: sign_stop'] },
+      ],
+    });
+    renderPanel({}, [events]);
+    fireEvent.mouseMove(screen.getByTestId('lane-chart'), { clientX: 0 });
+    expect(screen.getByTestId('lane-chart-tooltip')).toHaveTextContent('DRIVE → STOP');
   });
 });

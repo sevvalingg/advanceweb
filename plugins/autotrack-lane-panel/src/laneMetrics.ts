@@ -238,3 +238,155 @@ export function downsample(samples: Sample[], maxPoints: number): Array<Sample &
   }
   return out;
 }
+
+// ---------------------------------------------------------------------------------------------------
+// Analizler: direksiyon tepkisi, çizgi sayısına göre karne, karnenin Markdown hali
+
+/** Pearson korelasyonu; en az 3 çift yoksa ya da değerlerden biri sabitse NaN. */
+export function pearson(xs: number[], ys: number[]): number {
+  const n = Math.min(xs.length, ys.length);
+  if (n < 3) {
+    return NaN;
+  }
+  let mx = 0;
+  let my = 0;
+  for (let i = 0; i < n; i++) {
+    mx += xs[i];
+    my += ys[i];
+  }
+  mx /= n;
+  my /= n;
+  let sxy = 0;
+  let sxx = 0;
+  let syy = 0;
+  for (let i = 0; i < n; i++) {
+    const dx = xs[i] - mx;
+    const dy = ys[i] - my;
+    sxy += dx * dy;
+    sxx += dx * dx;
+    syy += dy * dy;
+  }
+  return sxx > 0 && syy > 0 ? sxy / Math.sqrt(sxx * syy) : NaN;
+}
+
+export interface LagCorrelation {
+  lagMs: number;
+  r: number;
+  n: number;
+}
+
+/**
+ * Direksiyon tepkisi: bir andaki direksiyon komutu ile sapmanın lagMs sonraki değişimi arasındaki korelasyon.
+ * Sola direksiyon (+) aracı sola götürür, sapma (+ = araç solda) büyür; yani sağlıklı bir kontrolde r pozitiftir
+ * ve tepkinin en güçlü olduğu gecikme, aracın komuta ne kadar sürede cevap verdiğini gösterir.
+ * WP8 belgesindeki 16 Kasım ölçümü: 0,5 sn'de r = +0,30. Girdiler: sapma cm, direksiyon herhangi bir birimde.
+ */
+export function steeringResponse(segments: Sample[][], steer: Sample[], lagsMs: number[]): LagCorrelation[] {
+  return lagsMs.map((lagMs) => {
+    const xs: number[] = [];
+    const ys: number[] = [];
+    for (const seg of segments) {
+      const steerAt = alignLatest(seg, steer);
+      let j = 0;
+      for (let i = 0; i < seg.length; i++) {
+        const a = seg[i];
+        const s = steerAt[i];
+        if (a.v === null || s === null) {
+          continue;
+        }
+        j = Math.max(j, i);
+        while (j < seg.length && seg[j].t < a.t + lagMs) {
+          j++;
+        }
+        if (j >= seg.length) {
+          break;
+        }
+        const b = seg[j];
+        // Hedef an, gecikmeden en fazla 150 ms sonra olmalı (ölçüm boşluklarında eşleştirme yapılmaz)
+        if (b.v === null || b.t - (a.t + lagMs) > 150) {
+          continue;
+        }
+        xs.push(s);
+        ys.push(b.v - a.v);
+      }
+    }
+    return { lagMs, r: pearson(xs, ys), n: xs.length };
+  });
+}
+
+export interface LineCountStat {
+  lines: number;
+  sharePct: number; // geçerli ölçümler içindeki payı
+  meanAbsCm: number;
+  over20Pct: number; // |sapma| > 20 cm olan ölçümlerin yüzdesi
+  jumps: number;
+}
+
+/**
+ * Karneyi kameranın gördüğü çizgi sayısına (1 ya da 2) göre ayırır. WP8 belgesinde 20 cm'yi aşan sapmalar
+ * tek çizgili karelerde iki çizgililere göre üç kat daha sık görülmüştü; bu tablo aynı soruyu her kayıt için sorar.
+ */
+export function lineCountBreakdown(segments: Sample[][], lines: Sample[], jumpThresholdCm: number): LineCountStat[] {
+  const rows = new Map<number, { abs: number[]; jumps: number }>();
+  let valid = 0;
+  for (const seg of segments) {
+    const counts = alignLatest(seg, lines);
+    const jumpSet = new Set(findJumps(seg, jumpThresholdCm));
+    seg.forEach((s, i) => {
+      const c = counts[i];
+      if (s.v === null || c === null || c <= 0) {
+        return;
+      }
+      valid++;
+      const row = rows.get(c) ?? { abs: [], jumps: 0 };
+      row.abs.push(Math.abs(s.v));
+      if (jumpSet.has(i)) {
+        row.jumps++;
+      }
+      rows.set(c, row);
+    });
+  }
+  return [...rows.entries()]
+    .sort((a, b) => a[0] - b[0])
+    .map(([lines, row]) => ({
+      lines,
+      sharePct: valid ? (row.abs.length / valid) * 100 : 0,
+      meanAbsCm: row.abs.reduce((a, b) => a + b, 0) / row.abs.length,
+      over20Pct: (row.abs.filter((a) => a > 20).length / row.abs.length) * 100,
+      jumps: row.jumps,
+    }));
+}
+
+const md = (v: number, digits = 1) => v.toFixed(digits);
+
+/** Karneyi WP8 belgesine ya da test kâğıdına yapıştırılacak bir Markdown tablosu olarak yazar. */
+export function scorecardMarkdown(
+  title: string,
+  s: LaneSummary,
+  bandCm: number,
+  byLines: LineCountStat[] = [],
+  response?: LagCorrelation
+): string {
+  const lines = [
+    `### ${title}`,
+    '',
+    '| Ölçüt | Değer |',
+    '|---|---|',
+    `| Şeritte kalma (< ${bandCm} cm) | %${md(s.inBandPct)} |`,
+    `| Şerit bulunma | %${md(s.validPct)} |`,
+    `| Ortalama / RMS / %95 / en büyük sapma | ${md(s.meanAbsCm)} / ${md(s.rmsCm)} / ${md(s.p95Cm)} / ${md(s.maxAbsCm)} cm |`,
+    `| Kırpma sınırında | %${md(s.clippedPct)} |`,
+    `| Zıplama (> 10 cm/kare) | ${s.jumps} |`,
+    `| Şerit kaybı (≥ 0,5 sn) | ${s.laneLosses} |`,
+  ];
+  if (response && Number.isFinite(response.r)) {
+    lines.push(`| Direksiyon tepkisi | r = ${md(response.r, 2)}, ${md(response.lagMs / 1000)} sn sonra |`);
+  }
+  if (byLines.length) {
+    lines.push('', '| Görülen çizgi | Süre payı | Ort. sapma | > 20 cm | Zıplama |', '|---|---|---|---|---|');
+    for (const b of byLines) {
+      lines.push(`| ${b.lines} | %${md(b.sharePct)} | ${md(b.meanAbsCm)} cm | %${md(b.over20Pct)} | ${b.jumps} |`);
+    }
+  }
+  return lines.join('\n') + '\n';
+}

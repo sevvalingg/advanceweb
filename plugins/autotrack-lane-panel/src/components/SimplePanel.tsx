@@ -14,11 +14,14 @@ import {
   downsample,
   findJumps,
   laneLossSpans,
+  lineCountBreakdown,
   maskByLineCount,
   nearestIndex,
   radFactor,
+  scorecardMarkdown,
   splitByActive,
   steeringAtLimit,
+  steeringResponse,
   summarizeSegments,
   toCm,
 } from '../laneMetrics';
@@ -87,6 +90,35 @@ function readNumbers(field: Field, timeAt: (i: number) => number): Sample[] {
   return samples;
 }
 
+/** Dashboard olayları (annotation): AutoTrack data source'unun durum değişimleri ve tespitleri gibi. */
+interface PanelEvent {
+  t: number;
+  title: string;
+  text: string;
+}
+
+function readEvents(frames: DataFrame[] | undefined): PanelEvent[] {
+  const out: PanelEvent[] = [];
+  for (const frame of frames ?? []) {
+    const byName = (n: string) => frame.fields.find((f) => f.name === n);
+    const time = byName('time');
+    if (!time) {
+      continue;
+    }
+    const title = byName('title');
+    const text = byName('text');
+    for (let i = 0; i < time.values.length; i++) {
+      const t = Number(time.values[i]);
+      const ttl = String(title?.values[i] ?? '');
+      // Şerit kaybını panel kendisi çiziyor (gri alanlar); aynısını işaret olarak tekrar etme
+      if (Number.isFinite(t) && !/lane lost/i.test(ttl)) {
+        out.push({ t, title: ttl, text: String(text?.values[i] ?? '') });
+      }
+    }
+  }
+  return out.sort((a, b) => a.t - b.t);
+}
+
 /** Verilen zamandan önceki ya da o andaki son geçerli değer. */
 const valueAt = (samples: Sample[], t: number): number | null => {
   for (let i = samples.length - 1; i >= 0; i--) {
@@ -126,6 +158,7 @@ const LaneChart = ({
   lines,
   jumps,
   losses,
+  events,
   bandCm,
   theme,
   onPick,
@@ -134,6 +167,7 @@ const LaneChart = ({
   lines: Sample[];
   jumps: number[];
   losses: Span[];
+  events: PanelEvent[];
   bandCm: number;
   theme: GrafanaTheme2;
   onPick: (t: number) => void;
@@ -168,14 +202,18 @@ const LaneChart = ({
     return loss ? (loss.t0 + loss.t1) / 2 : t;
   };
 
-  // Kısa boşlukları (< 500 ms) çizgiyle birleştir, uzun şerit kayıplarında çizgiyi kes
+  // Kısa boşlukları çizgiyle birleştir, uzun şerit kayıplarında çizgiyi kes. Uzun kayıtlarda grafik seyreltildiği
+  // için birleştirme eşiği seyreltme adımına göre büyür (yoksa 25 dakikalık kayıtta çizgi hiç çizilmez).
+  const shown = downsample(samples, 1500);
+  const stepMs = (span / Math.max(1, samples.length - 1)) * Math.ceil(samples.length / 1500);
+  const joinMs = Math.max(500, stepMs * 1.5);
   let path = '';
   let lastT: number | null = null;
-  for (const s of downsample(samples, 1500)) {
+  for (const s of shown) {
     if (s.v === null) {
       continue;
     }
-    const join = lastT !== null && s.t - lastT < 500;
+    const join = lastT !== null && s.t - lastT < joinMs;
     path += `${join ? 'L' : 'M'}${x(s.t).toFixed(1)},${y(s.v).toFixed(1)} `;
     lastT = s.t;
   }
@@ -211,6 +249,8 @@ const LaneChart = ({
   const hoverSample = hoverIdx === null ? null : samples[hoverIdx];
   const hoverLines = hoverSample === null ? null : valueAt(lines, hoverSample.t);
   const hoverLeftPct = hoverSample === null ? 0 : (x(hoverSample.t) / CHART_W) * 100;
+  const hoverEvents =
+    hoverSample === null ? [] : events.filter((ev) => Math.abs(ev.t - hoverSample.t) <= Math.max(300, span * 0.005));
 
   return (
     <div
@@ -299,6 +339,9 @@ const LaneChart = ({
         >
           {formatTime(hoverSample.t)} · {hoverSample.v === null ? 'şerit yok' : `${fmt(hoverSample.v)} cm`}
           {hoverLines === null ? '' : ` · ${hoverLines} çizgi`}
+          {hoverEvents.slice(0, 2).map((ev, i) => (
+            <div key={i}>{ev.title}</div>
+          ))}
         </div>
       )}
     </div>
@@ -377,10 +420,68 @@ const SteeringWheel = ({ rad, color }: { rad: number; color: string }) => {
   );
 };
 
+// ---------- Direksiyon tepkisi çubukları ----------
+const ResponseBars = ({
+  response,
+  best,
+  theme,
+}: {
+  response: Array<{ lagMs: number; r: number }>;
+  best?: { lagMs: number };
+  theme: GrafanaTheme2;
+}) => {
+  const W = 320;
+  const H = 70;
+  const bw = W / response.length;
+  // Korelasyonlar genelde küçük (0,2–0,4); çubuklar görünsün diye ölçek en büyük |r|'ye göre (en az 0,3)
+  const scale = Math.max(0.3, ...response.filter((r) => Number.isFinite(r.r)).map((r) => Math.abs(r.r)));
+  const y = (r: number) => H / 2 - (Math.max(-scale, Math.min(scale, r)) / scale) * (H / 2);
+  return (
+    <div>
+      <svg viewBox={`0 0 ${W} ${H}`} width="100%" height={H} preserveAspectRatio="none">
+        <line
+          x1={0}
+          x2={W}
+          y1={H / 2}
+          y2={H / 2}
+          stroke={theme.colors.border.medium}
+          vectorEffect="non-scaling-stroke"
+        />
+        {response.map((r, i) =>
+          Number.isFinite(r.r) ? (
+            <rect
+              key={r.lagMs}
+              x={i * bw + 1}
+              width={bw - 2}
+              y={Math.min(y(r.r), H / 2)}
+              height={Math.abs(y(r.r) - H / 2)}
+              fill={best && r.lagMs === best.lagMs ? theme.colors.success.main : theme.colors.primary.main}
+              opacity={best && r.lagMs === best.lagMs ? 1 : 0.6}
+            />
+          ) : null
+        )}
+      </svg>
+      <div
+        style={{
+          display: 'flex',
+          justifyContent: 'space-between',
+          fontSize: 10,
+          color: theme.colors.text.secondary,
+        }}
+      >
+        <span>0 sn</span>
+        <span>gecikme →</span>
+        <span>{fmt(response[response.length - 1].lagMs / 1000)} sn</span>
+      </div>
+    </div>
+  );
+};
+
 export const SimplePanel: React.FC<Props> = ({ data, width, height, options, onChangeTimeRange }) => {
   const theme = useTheme2();
   const styles = useStyles2(getStyles);
   const [zoom, setZoom] = useState<{ from: number; to: number } | null>(null);
+  const [copied, setCopied] = useState(false);
   const bandCm = options.goodBandCm ?? 10;
   const jumpCm = options.jumpThresholdCm ?? 10;
 
@@ -430,6 +531,28 @@ export const SimplePanel: React.FC<Props> = ({ data, width, height, options, onC
   const activeSeconds =
     segments.reduce((a, seg) => a + (seg.length > 1 ? seg[seg.length - 1].t - seg[0].t : 0), 0) / 1000;
   const summary = lane.length ? summarizeSegments(segments, bandCm, jumpCm) : null;
+  const events = readEvents(data.annotations);
+
+  // Analizler: direksiyon tepkisi (0–1,5 sn gecikme) ve çizgi sayısına göre karne
+  const lags = Array.from({ length: 16 }, (_, i) => i * 100);
+  const response = steerSig && lane.length ? steeringResponse(segments, steerSig.samples, lags) : [];
+  const usable = response.filter((r) => Number.isFinite(r.r) && r.n >= 30);
+  const bestResponse = usable.length ? usable.reduce((a, b) => (b.r > a.r ? b : a)) : undefined;
+  const byLines = linesSig && lane.length ? lineCountBreakdown(segments, linesSig.samples, jumpCm) : [];
+
+  const copyScorecard = async () => {
+    if (!summary) {
+      return;
+    }
+    const title = `Lane panel karnesi${useActive ? ' (yalnızca otonom sürüş)' : ''}`;
+    try {
+      await navigator.clipboard.writeText(scorecardMarkdown(title, summary, bandCm, byLines, bestResponse));
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    } catch {
+      setCopied(false);
+    }
+  };
 
   const laneNow = lane.length ? lane[lane.length - 1].v : null;
   const headingRaw = headingSig ? valueAt(headingSig.samples, endT) : null;
@@ -533,6 +656,7 @@ export const SimplePanel: React.FC<Props> = ({ data, width, height, options, onC
               lines={linesSig ? linesSig.samples : []}
               jumps={jumps}
               losses={losses}
+              events={events}
               bandCm={bandCm}
               theme={theme}
               onPick={onPick}
@@ -553,14 +677,19 @@ export const SimplePanel: React.FC<Props> = ({ data, width, height, options, onC
       {/* Sürüş karnesi */}
       {summary && (
         <div className={styles.card}>
-          <div className={styles.title}>
-            Sürüş karnesi ·{' '}
-            {useActive
-              ? `yalnızca otonom sürüş (DRIVE / SLOW_DOWN, devralma yok), ${fmt(activeSeconds, 0)} sn`
-              : active.length
-                ? 'tüm kayıt'
-                : 'tüm kayıt (durum verisi yok)'}
-            {zoom ? ' · yakınlaştırılmış aralık' : ''}
+          <div className={styles.chartHeader}>
+            <div className={styles.title}>
+              Sürüş karnesi ·{' '}
+              {useActive
+                ? `yalnızca otonom sürüş (DRIVE / SLOW_DOWN, devralma yok), ${fmt(activeSeconds, 0)} sn`
+                : active.length
+                  ? 'tüm kayıt'
+                  : 'tüm kayıt (durum verisi yok)'}
+              {zoom ? ' · yakınlaştırılmış aralık' : ''}
+            </div>
+            <Button size="sm" variant="secondary" icon={copied ? 'check' : 'copy'} onClick={copyScorecard}>
+              {copied ? 'Kopyalandı' : 'Karneyi kopyala'}
+            </Button>
           </div>
           <div className={styles.tiles}>
             {tile(`Şeritte kalma (< ${bandCm} cm)`, `%${fmt(summary.inBandPct)}`, summary.inBandPct >= 80)}
@@ -573,6 +702,58 @@ export const SimplePanel: React.FC<Props> = ({ data, width, height, options, onC
             {tile('Zıplama', `${summary.jumps}`, summary.jumps === 0)}
             {tile('Şerit kaybı (≥ 0,5 sn)', `${summary.laneLosses}`, summary.laneLosses === 0)}
           </div>
+        </div>
+      )}
+
+      {/* Analizler */}
+      {summary && (bestResponse || byLines.length > 0) && (
+        <div className={styles.chartRow}>
+          {response.length > 0 && (
+            <div className={styles.card} data-testid="lane-steering-response">
+              <div className={styles.title}>
+                Direksiyon tepkisi · direksiyon komutu ile sapmanın sonraki değişimi arasındaki korelasyon
+              </div>
+              <ResponseBars response={response} best={bestResponse} theme={theme} />
+              <div className={styles.sub}>
+                {bestResponse
+                  ? `En güçlü tepki ${fmt(bestResponse.lagMs / 1000)} sn sonra: r = ${fmt(bestResponse.r, 2)} (${bestResponse.n} ölçüm). ${
+                      bestResponse.r > 0.2
+                        ? 'Araç direksiyona beklenen yönde cevap veriyor.'
+                        : bestResponse.r > 0
+                          ? 'Tepki zayıf: sapma ölçümündeki gürültü direksiyonun etkisini örtüyor olabilir.'
+                          : 'Beklenen yönde tepki yok: işaret kuralını ya da ölçümü kontrol edin.'
+                    }`
+                  : 'Hesap için yeterli otonom sürüş verisi yok.'}
+              </div>
+            </div>
+          )}
+          {byLines.length > 0 && (
+            <div className={styles.card} data-testid="lane-line-breakdown">
+              <div className={styles.title}>Görülen çizgi sayısına göre</div>
+              <table className={styles.table}>
+                <thead>
+                  <tr>
+                    <th>Çizgi</th>
+                    <th>Süre</th>
+                    <th>Ort.</th>
+                    <th>&gt; 20 cm</th>
+                    <th>Zıplama</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {byLines.map((b) => (
+                    <tr key={b.lines}>
+                      <td>{b.lines}</td>
+                      <td>%{fmt(b.sharePct, 0)}</td>
+                      <td>{fmt(b.meanAbsCm)} cm</td>
+                      <td>%{fmt(b.over20Pct, 0)}</td>
+                      <td>{b.jumps}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
         </div>
       )}
 
@@ -656,6 +837,22 @@ const getStyles = (theme: GrafanaTheme2) => ({
     font-size: 18px;
     font-weight: ${theme.typography.fontWeightMedium};
     font-variant-numeric: tabular-nums;
+  `,
+  table: css`
+    width: 100%;
+    border-collapse: collapse;
+    font-size: ${theme.typography.bodySmall.fontSize};
+    font-variant-numeric: tabular-nums;
+    th,
+    td {
+      text-align: left;
+      padding: ${theme.spacing(0.25, 0.75)};
+      border-bottom: 1px solid ${theme.colors.border.weak};
+    }
+    th {
+      color: ${theme.colors.text.secondary};
+      font-weight: normal;
+    }
   `,
   footer: css`
     text-align: right;
