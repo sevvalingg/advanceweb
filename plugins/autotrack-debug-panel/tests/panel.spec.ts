@@ -36,3 +36,17 @@ test('should hide the alerts when "Show alerts" is switched off', async ({
   await options.getSwitch('Show alerts').uncheck();
   await expect(page.getByTestId('debug-alerts')).toHaveCount(0);
 });
+
+test('should load TensorFlow.js and mark anomalies in the steering oscillation clip', async ({
+  gotoPanelEditPage,
+  readProvisionedDashboard,
+  page,
+}) => {
+  const dashboard = await readProvisionedDashboard({ fileName: 'dashboard.json' });
+  await gotoPanelEditPage({ dashboard, id: '4' });
+  const ai = page.getByTestId('debug-ai');
+  // TensorFlow.js and the model are loaded as separate chunks the first time the AI part is shown.
+  await expect(ai.getByTestId('ai-stats')).toContainText('autoencoder events', { timeout: 30000 });
+  await expect(ai.getByTestId('ai-events')).toBeVisible();
+  await expect(ai).toContainText('pretrained ensemble of 5');
+});

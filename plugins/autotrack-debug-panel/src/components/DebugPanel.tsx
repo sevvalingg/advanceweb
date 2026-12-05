@@ -4,6 +4,7 @@ import { css, cx } from '@emotion/css';
 import { useStyles2, useTheme2 } from '@grafana/ui';
 import { PanelDataErrorView } from '@grafana/runtime';
 import { DebugOptions } from '../types';
+import { AiSection } from './AiSection';
 import { DETECTION_LABELS, STATE_KINDS, StateKind, TASK_LABELS } from '../data/columns';
 import { DebugState, buildDebugState, formatDuration, formatTime } from '../data/debugState';
 
@@ -342,6 +343,7 @@ export const DebugPanel: React.FC<Props> = ({ options, data, width, height, fiel
       <TaskList view={view} />
       {options.showTimeline && <Timeline view={view} />}
       {options.showAlerts && <Alerts view={view} />}
+      {options.showAi && <AiSection series={data.series} width={width} />}
       <div className={styles.footer}>Developed by {DEVELOPER} · AutoTrack AI</div>
     </div>
   );

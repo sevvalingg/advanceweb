@@ -22,8 +22,8 @@ function namesOf(field: Field, frame: DataFrame): string[] {
   return names.filter(Boolean).map(normalise);
 }
 
-function matches(field: Field, frame: DataFrame, column: ColumnId): boolean {
-  const wanted = [column, ...(ALIASES[column] ?? [])].map(normalise);
+function matches(field: Field, frame: DataFrame, names: readonly string[]): boolean {
+  const wanted = names.map(normalise);
   return namesOf(field, frame).some((name) => wanted.includes(name));
 }
 
@@ -69,9 +69,14 @@ function clean(value: unknown): number | string | null {
  * instead of showing an empty value as if it were real.
  */
 export function readColumn(series: DataFrame[], column: ColumnId): Array<Sample<number | string>> | undefined {
+  return readByNames(series, [column, ...(ALIASES[column] ?? [])]);
+}
+
+/** Like readColumn, for a value that may have any of several names (a CSV column or a data source label). */
+export function readByNames(series: DataFrame[], names: readonly string[]): Array<Sample<number | string>> | undefined {
   for (const frame of series) {
     const time = timeAxis(frame);
-    const field = frame.fields.find((f) => f !== time?.field && matches(f, frame, column));
+    const field = frame.fields.find((f) => f !== time?.field && matches(f, frame, names));
     if (!field || !time) {
       continue;
     }

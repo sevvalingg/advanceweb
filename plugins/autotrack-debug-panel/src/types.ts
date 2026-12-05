@@ -5,6 +5,8 @@ export interface DebugOptions {
   latencyWarnMs: number;
   showTimeline: boolean;
   showAlerts: boolean;
+  /** AI part: TF.js autoencoder anomaly detection, compared with the lane panel's rules. */
+  showAi: boolean;
 }
 
 export const DEFAULT_OPTIONS: DebugOptions = {
@@ -12,4 +14,5 @@ export const DEFAULT_OPTIONS: DebugOptions = {
   latencyWarnMs: 100,
   showTimeline: true,
   showAlerts: true,
+  showAi: true,
 };

@@ -27,5 +27,12 @@ export const plugin = new PanelPlugin<DebugOptions>(DebugPanel).setPanelOptions(
       path: 'showAlerts',
       name: 'Show alerts',
       defaultValue: DEFAULT_OPTIONS.showAlerts,
+    })
+    .addBooleanSwitch({
+      path: 'showAi',
+      name: 'Show AI anomalies',
+      description:
+        'TF.js autoencoder that runs in the browser and marks unusual moments of autonomous driving. Needs lateral_error_m, steering_cmd, heading_error_rad and line_count.',
+      defaultValue: DEFAULT_OPTIONS.showAi,
     });
 });
