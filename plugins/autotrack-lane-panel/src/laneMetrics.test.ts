@@ -1,5 +1,6 @@
 import {
   combineActive,
+  medianIntervalMs,
   lineCountBreakdown,
   pearson,
   scorecardMarkdown,
@@ -194,5 +195,12 @@ describe('scorecardMarkdown', () => {
     expect(text).toContain('### 23 Kasım');
     expect(text).toContain('| Şeritte kalma (< 10 cm) | %66.7 |');
     expect(text).toContain('r = 0.30, 0.5 sn sonra');
+  });
+});
+
+describe('medianIntervalMs', () => {
+  it('ölçümler arası ortanca süreyi verir', () => {
+    expect(medianIntervalMs(s([1, 2, 3, 4]))).toBe(66);
+    expect(medianIntervalMs([])).toBe(0);
   });
 });

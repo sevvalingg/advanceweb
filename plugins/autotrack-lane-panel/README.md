@@ -53,6 +53,11 @@ The panel finds every value by name, so it works with both data paths of the pro
 left** of the centre. The panel draws it that way. Moments with `line_count = 0` count as "lane lost", not as
 an offset of 0.
 
+**Long time ranges:** Grafana thins out the data to the panel's *Max data points*. The car writes a row every
+100 ms; when the panel receives measurements much further apart, two consecutive points are seconds apart and a
+"jump" or a steering response would only show the thinning. The panel then skips both and says so. The
+"AutoTrack – Tüm paneller" dashboard sets *Max data points* to 20 000 for the lane panel (30 minutes at 10 Hz).
+
 ## Options
 
 | Option | Default | |
@@ -82,16 +87,16 @@ this one first with `docker compose down`.
 ## Tests
 
 ```bash
-npm run test:ci      # 33 unit tests
+npm run test:ci      # 35 unit tests
 npm run e2e          # 2 end-to-end tests against a running Grafana (docker compose up -d first)
 ```
 
-- `src/laneMetrics.test.ts` (26): unit conversion (m → cm, rad / degrees), steering limits, jump detection,
+- `src/laneMetrics.test.ts` (27): unit conversion (m → cm, rad / degrees), steering limits, jump detection,
   lane-loss spans (≥ 0.5 s), masking with `line_count`, scorecard, autonomous moments (state and manual
   takeover), splitting into autonomous segments, correlation and steering response, lane-line breakdown,
-  Markdown scorecard.
-- `src/components/SimplePanel.test.tsx` (7): developer name, offset and direction, autonomous-only scorecard and
-  jump count, click zoom and reset, hover tooltip, lane-line table and copy button, dashboard events in the tooltip.
+  Markdown scorecard, sample interval.
+- `src/components/SimplePanel.test.tsx` (8): developer name, offset and direction, autonomous-only scorecard and
+  jump count, click zoom and reset, hover tooltip, lane-line table and copy button, dashboard events in the tooltip, warning on thinned-out data.
 - `tests/panel.spec.ts` (2): the provisioned dashboard shows the name and the chart; click zoom works in Grafana.
 
 The calculations are in `src/laneMetrics.ts`, separate from the React code, so they are tested without Grafana.
@@ -122,7 +127,7 @@ These are the two open lane problems of the car (measurement jumps and the lane 
 |---|---|
 | Panel ops | Renders real data from a Grafana query (telemetry data source or TestData CSV) and the dashboard's annotations; 4 panel options; hover tooltip, click-to-zoom (dashboard time range or panel-local) and copy-to-clipboard; responsive layout; scorecard, jump / lane-loss detection, steering response and lane-line breakdown computed in the browser |
 | Datasource usage | Reads the group's telemetry data source in the "AutoTrack – Tüm paneller" dashboard |
-| Test | 33 unit tests and 2 end-to-end tests |
+| Test | 35 unit tests and 2 end-to-end tests |
 | Documentation | This README |
 
 ## Screenshots
