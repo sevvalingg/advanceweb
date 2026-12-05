@@ -17,7 +17,11 @@ a top-down view of the car in the 67.5 cm lane, speed, steering, and a drive sco
 | **Steering** | Steering command in rad and degrees with a turning wheel. The card turns orange when the command reaches the measured limits of the car (+0.31 rad left, −0.26 rad right). |
 | **Offset chart** | Green band: ±10 cm. Dashed lines: lane edges (±33.75 cm). Dotted orange lines: ±30 cm, where the old lane measurement was clipped. **Red lines: jumps**, where two consecutive measurements differ by more than 10 cm (at 0.3 m/s the car cannot move that far in one frame, so this is a measurement error). **Grey areas: lane lost** for at least 0.5 s. |
 | **Top-down view** | The car drawn inside the 67.5 cm lane at its offset, turned by the heading error. |
+| **Event marks** | Dashboard annotations (state changes and detections from the telemetry data source) as small marks on top of the chart; hovering shows them. |
 | **Drive scorecard** | The browser version of the team's `analyze_run.py`: time within ±10 cm, lane found %, mean / RMS / 95th percentile / max offset, % at the clipping limit, number of jumps and lane losses. By default it counts only the moments when the car drives itself: state `DRIVE` / `SLOW_DOWN` and the driver has not taken over with LB (`manual ≠ 1`), the same definition as the debug panel's AI comparison. Waiting and manual driving would distort the numbers. |
+
+| **Steering response** | Correlation between the steering command and the change of the offset 0–1.5 s later. On a healthy car the car follows its steering, so the correlation is positive, and the lag with the strongest response shows how fast the car reacts. |
+| **By lane lines seen** | The scorecard split by the number of lane lines the camera sees (1 or 2): share of time, mean offset, share over 20 cm, jumps. |
 
 ## Interactivity
 
@@ -26,6 +30,8 @@ a top-down view of the car in the 67.5 cm lane, speed, steering, and a drive sco
   - With the telemetry data source (real clock time) the **whole dashboard** zooms, so the other panels show
     the same moment.
   - With a recorded CSV (time since the start of the run) only this panel zooms; **Tümünü göster** resets it.
+- **Karneyi kopyala** copies the scorecard (with the steering response and the lane-line table) as a Markdown
+  table, ready to paste into the team's test report.
 - The layout adapts to the panel size (cards wrap, the top-down view moves under the chart on narrow panels).
 
 ## Data
@@ -76,15 +82,16 @@ this one first with `docker compose down`.
 ## Tests
 
 ```bash
-npm run test:ci      # 26 unit tests
+npm run test:ci      # 33 unit tests
 npm run e2e          # 2 end-to-end tests against a running Grafana (docker compose up -d first)
 ```
 
-- `src/laneMetrics.test.ts` (21): unit conversion (m → cm, rad / degrees), steering limits, jump detection,
+- `src/laneMetrics.test.ts` (26): unit conversion (m → cm, rad / degrees), steering limits, jump detection,
   lane-loss spans (≥ 0.5 s), masking with `line_count`, scorecard, autonomous moments (state and manual
-  takeover), splitting into autonomous segments.
-- `src/components/SimplePanel.test.tsx` (5): developer name, offset and direction, autonomous-only scorecard and
-  jump count, click zoom and reset, hover tooltip.
+  takeover), splitting into autonomous segments, correlation and steering response, lane-line breakdown,
+  Markdown scorecard.
+- `src/components/SimplePanel.test.tsx` (7): developer name, offset and direction, autonomous-only scorecard and
+  jump count, click zoom and reset, hover tooltip, lane-line table and copy button, dashboard events in the tooltip.
 - `tests/panel.spec.ts` (2): the provisioned dashboard shows the name and the chart; click zoom works in Grafana.
 
 The calculations are in `src/laneMetrics.ts`, separate from the React code, so they are tested without Grafana.
@@ -99,15 +106,23 @@ team's test report (WP8) describes:
 - In the busiest 2 minutes of autonomous driving the camera sees one lane line in some frames and none in the
   next, so the lane is found only ~40 % of the time, and the car drives about 12 cm right of the centre.
 
+- Over the whole run (795 s of autonomous driving), the camera sees **only one lane line 45 % of the time**, and
+  then the offset is much worse: **17.2 cm on average and over 20 cm 18 % of the time**, against 2.4 cm and 1 %
+  with two lines. So the lane problems come mostly from the single-line case, which is where the lane detection
+  has to improve.
+- The car does follow its steering: the strongest response is **0.7 s after the command (r = +0.28)**, close to
+  the team's measurement on 16 November (0.5 s, r = +0.30). The weak correlation means the noise of the lane
+  measurement hides much of the steering's effect.
+
 These are the two open lane problems of the car (measurement jumps and the lane node dropping its output).
 
 ## Bonus claims (Şevval Boyraz)
 
 | Category | What the lane panel does |
 |---|---|
-| Panel ops | Renders real data from a Grafana query (telemetry data source or TestData CSV); 4 panel options; hover tooltip and click-to-zoom (dashboard time range or panel-local); responsive layout; scorecard and jump / lane-loss detection computed in the browser |
+| Panel ops | Renders real data from a Grafana query (telemetry data source or TestData CSV) and the dashboard's annotations; 4 panel options; hover tooltip, click-to-zoom (dashboard time range or panel-local) and copy-to-clipboard; responsive layout; scorecard, jump / lane-loss detection, steering response and lane-line breakdown computed in the browser |
 | Datasource usage | Reads the group's telemetry data source in the "AutoTrack – Tüm paneller" dashboard |
-| Test | 26 unit tests and 2 end-to-end tests |
+| Test | 33 unit tests and 2 end-to-end tests |
 | Documentation | This README |
 
 ## Screenshots

@@ -1,5 +1,9 @@
 import {
   combineActive,
+  lineCountBreakdown,
+  pearson,
+  scorecardMarkdown,
+  steeringResponse,
   countLaneLosses,
   findJumps,
   maskByLineCount,
@@ -132,5 +136,63 @@ describe('combineActive', () => {
   });
   it('ikisi de yoksa boş döner', () => {
     expect(combineActive([], [])).toEqual([]);
+  });
+});
+
+describe('pearson', () => {
+  it('doğrusal ilişkide 1, ters ilişkide -1 verir', () => {
+    expect(pearson([1, 2, 3, 4], [2, 4, 6, 8])).toBeCloseTo(1);
+    expect(pearson([1, 2, 3, 4], [8, 6, 4, 2])).toBeCloseTo(-1);
+  });
+  it('sabit seride NaN verir', () => {
+    expect(pearson([1, 1, 1], [1, 2, 3])).toBeNaN();
+  });
+});
+
+describe('steeringResponse', () => {
+  it('direksiyonun sapmayı bir gecikmeyle değiştirdiği durumu bulur', () => {
+    // 100 ms'de bir ölçüm; sapmanın değişimi 300 ms önceki direksiyonu izliyor
+    const n = 200;
+    const steer: Sample[] = [];
+    const lane: Sample[] = [];
+    let offset = 0;
+    const st = (i: number) => Math.sin(i / 5);
+    for (let i = 0; i < n; i++) {
+      steer.push({ t: i * 100, v: st(i) });
+      offset += i >= 3 ? st(i - 3) : 0;
+      lane.push({ t: i * 100, v: offset });
+    }
+    const res = steeringResponse([lane], steer, [0, 300, 1500]);
+    expect(res[0].r).toBeNaN(); // gecikme 0'da sapma değişimi hep 0
+    const best = res.filter((x) => Number.isFinite(x.r)).reduce((a, b) => (b.r > a.r ? b : a));
+    expect(best.lagMs).toBe(300);
+    expect(best.r).toBeGreaterThan(0.9);
+  });
+});
+
+describe('lineCountBreakdown', () => {
+  it('ölçümleri görülen çizgi sayısına göre ayırır', () => {
+    const lane = s([5, 25, 30, 4]);
+    const lines = s([2, 1, 1, 2]);
+    const res = lineCountBreakdown([lane], lines, 10);
+    expect(res.map((r) => r.lines)).toEqual([1, 2]);
+    expect(res[0].sharePct).toBe(50);
+    expect(res[0].over20Pct).toBe(100);
+    expect(res[1].meanAbsCm).toBe(4.5);
+    expect(res[0].jumps).toBe(1); // 5 → 25
+    expect(res[1].jumps).toBe(1); // 30 → 4
+  });
+});
+
+describe('scorecardMarkdown', () => {
+  it('karneyi Markdown tablosu olarak yazar', () => {
+    const text = scorecardMarkdown('23 Kasım', summarize(s([5, -5, 20]), 10, 10), 10, [], {
+      lagMs: 500,
+      r: 0.3,
+      n: 10,
+    });
+    expect(text).toContain('### 23 Kasım');
+    expect(text).toContain('| Şeritte kalma (< 10 cm) | %66.7 |');
+    expect(text).toContain('r = 0.30, 0.5 sn sonra');
   });
 });
