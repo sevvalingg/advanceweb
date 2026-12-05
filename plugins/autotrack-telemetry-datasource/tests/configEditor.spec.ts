@@ -32,7 +32,9 @@ test('"Save & test" explains the problem when the AutoTrack server cannot be rea
 }) => {
   const ds = await readProvisionedDataSource({ fileName: 'datasources.yml' });
   const configPage = await createDataSourceConfigPage({ type: ds.type });
-  await page.getByText('AutoTrack server').click();
+  // Grafana's radio buttons ignore a click on their text; check the radio input itself.
+  await page.getByRole('radio', { name: 'AutoTrack server' }).check({ force: true });
+  await expect(page.getByPlaceholder('http://localhost:8080')).toBeVisible();
   // Nothing listens on port 9, so the connection is refused.
   await page.getByPlaceholder('http://localhost:8080').fill('http://localhost:9');
   await saveAndTestButton(page).click();
