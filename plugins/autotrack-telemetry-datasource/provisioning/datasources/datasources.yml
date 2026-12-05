@@ -25,6 +25,18 @@ datasources:
       mode: server
       serverUrl: http://localhost:8081
 
+  # Mock mode: signals generated in the browser, no mock server needed. Used by the end-to-end tests
+  # (tests/queryEditor.spec.ts) and handy for a quick look at the plugin.
+  - name: 'telemetry (mock)'
+    uid: 'autotrack-telemetry-mock'
+    type: 'autotrack-telemetry-datasource'
+    access: proxy
+    orgId: 1
+    version: 1
+    editable: true
+    jsonData:
+      mode: mock
+
   # Grafana's built-in TestData source; the debug panel reads a recorded clip through its "CSV content" query.
   - name: 'TestData'
     uid: 'trlxrdZVk'

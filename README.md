@@ -222,6 +222,21 @@ npm run test:ci
   one event per sighting, merging and missing topics.
 
 Mock server (Deno, 11 tests): `cd mock-server && deno test --allow-read telemetry_csv_test.ts`.
+`deno check server.ts telemetry_csv_test.ts` passes without type errors.
+
+End-to-end tests (Playwright with `@grafana/plugin-e2e`, 5 tests in `tests/`), run against a running Grafana
+(`docker compose up -d` first):
+
+```bash
+npx playwright install chromium   # once
+npm run e2e
+```
+
+- Config editor: shows the developer's name and both modes; "Save & test" succeeds in mock mode; with an
+  unreachable server URL it shows *"Cannot reach the AutoTrack server …"*.
+- Query editor: shows the developer's name and the topic picker; the default query returns `Time` and `Speed`.
+
+They use the provisioned **telemetry (mock)** data source, so they do not need the mock server.
 
 ## Working with new recordings
 
@@ -286,8 +301,6 @@ advanceweb/
   include `/drive` and `/sensors/core`.
 - The steering axis of the joystick (axis 0) was inferred from the recording and is still being confirmed
   with the driver; it can be changed with `--steer-axis`.
-- The data source plugin's scaffold Playwright end-to-end tests in `tests/` still target the original example
-  fields.
 
 ## Bonus claims
 
@@ -300,7 +313,7 @@ advanceweb/
 | AI | Client-side sensor health analysis: k-means thresholds, joint health timeline, overlap/lag diagnosis, backed by a reproducible study |
 | Panel ops (lane panel, Şevval) | Real data from a Grafana query (data source or TestData CSV), 4 options, hover tooltip and click-to-zoom on the dashboard time range, responsive layout, jump / lane-loss detection and drive scorecard in the browser; details in [its README](plugins/autotrack-lane-panel/README.md#bonus-claims-şevval-boyraz) |
 | Panel (debug panel, Meryem Betül) | See [its README](plugins/autotrack-debug-panel/README.md) |
-| Test | Data source: 15 unit tests · mock server: 11 tests · lane panel: 22 unit + 2 end-to-end tests · debug panel: see its README |
+| Test | Data source: 15 unit tests + 5 end-to-end tests · mock server: 11 tests · lane panel: 22 unit + 2 end-to-end tests · debug panel: see its README |
 | GitHub | Public repository |
 | Documentation | This README, one README per plugin, `docs/data-format.md` and `docs/sensor-stall-analysis.md` |
 | YouTube | Demo video: *link will be added* |

@@ -126,7 +126,7 @@ function handleStream(req: Request, params: URLSearchParams): Response {
 
   const { socket, response } = Deno.upgradeWebSocket(req);
   let lastSent = Date.now();
-  let timer: number | undefined;
+  let timer: ReturnType<typeof setInterval> | undefined;
 
   socket.onopen = () => {
     timer = setInterval(() => {

@@ -1,39 +1,40 @@
 import { test, expect } from '@grafana/plugin-e2e';
-import { MyDataSourceOptions, MySecureJsonData } from '../src/types';
 
-test('smoke: should render config editor', async ({ createDataSourceConfigPage, readProvisionedDataSource, page }) => {
-  const ds = await readProvisionedDataSource({ fileName: 'datasources.yml' });
-  await createDataSourceConfigPage({ type: ds.type });
-  await expect(page.getByLabel('Path')).toBeVisible();
-});
+// A data source created by createDataSourceConfigPage has empty settings, so it starts in mock mode
+// (data generated in the browser) and needs no mock server.
 
-test('"Save & test" should be successful when configuration is valid', async ({
+const saveAndTestButton = (page: import('@playwright/test').Page) =>
+  page.getByRole('button', { name: /save (&|and) test/i });
+
+test('smoke: config editor shows the developer and the source modes', async ({
   createDataSourceConfigPage,
   readProvisionedDataSource,
-  selectors,
+  page,
+}) => {
+  const ds = await readProvisionedDataSource({ fileName: 'datasources.yml' });
+  await createDataSourceConfigPage({ type: ds.type });
+  await expect(page.getByText('Developed by Meryem Esma Eröz')).toBeVisible();
+  await expect(page.getByText('Mock (browser)')).toBeVisible();
+  await expect(page.getByText('AutoTrack server')).toBeVisible();
+});
+
+test('"Save & test" succeeds in mock mode', async ({ createDataSourceConfigPage, readProvisionedDataSource, page }) => {
+  const ds = await readProvisionedDataSource({ fileName: 'datasources.yml' });
+  const configPage = await createDataSourceConfigPage({ type: ds.type });
+  await saveAndTestButton(page).click();
+  await expect(configPage).toHaveAlert('success', { hasText: 'Mock mode' });
+});
+
+test('"Save & test" explains the problem when the AutoTrack server cannot be reached', async ({
+  createDataSourceConfigPage,
+  readProvisionedDataSource,
   page,
 }) => {
   const ds = await readProvisionedDataSource({ fileName: 'datasources.yml' });
   const configPage = await createDataSourceConfigPage({ type: ds.type });
-  const healthCheckPath = `${selectors.apis.DataSource.proxy(
-    configPage.datasource.uid,
-    configPage.datasource.id.toString()
-  )}/health`;
-  await page.route(healthCheckPath, async (route) => await route.fulfill({ status: 200, body: 'OK' }));
-  await expect(configPage.saveAndTest({ path: healthCheckPath })).toBeOK();
-});
-
-test('"Save & test" should display success alert box when config is valid', async ({
-  createDataSourceConfigPage,
-  readProvisionedDataSource,
-  selectors,
-}) => {
-  const ds = await readProvisionedDataSource({ fileName: 'datasources.yml' });
-  const configPage = await createDataSourceConfigPage({ type: ds.type });
-  const healthCheckPath = `${selectors.apis.DataSource.proxy(
-    configPage.datasource.uid,
-    configPage.datasource.id.toString()
-  )}/health`;
-  await expect(configPage.saveAndTest({ path: healthCheckPath })).not.toBeOK();
-  await expect(configPage).toHaveAlert('error');
+  await page.getByText('AutoTrack server').click();
+  // Nothing listens on port 9, so the connection is refused.
+  await page.getByPlaceholder('http://localhost:8080').fill('http://localhost:9');
+  await saveAndTestButton(page).click();
+  await expect(configPage).toHaveAlert('error', { hasText: 'Cannot reach the AutoTrack server' });
 });
