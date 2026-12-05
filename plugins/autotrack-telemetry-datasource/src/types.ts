@@ -65,6 +65,12 @@ export interface MyDataSourceOptions extends DataSourceJsonData {
 /** Topics computed in the browser by the AI sensor health analysis (server mode only). */
 export const AI_HEALTH_TOPIC = 'ai_sensor_health';
 export const AI_DIAGNOSIS_TOPIC = 'ai_diagnosis';
+/** Events of the run (state changes, lane losses, detections), built in the browser; usable as annotations. */
+export const EVENTS_TOPIC = 'events';
+export const EVENT_TOPICS: ServerTopic[] = [
+  { id: EVENTS_TOPIC, label: 'Events (state changes, lane lost, detections)', unit: 'none' },
+];
+
 export const AI_TOPICS: ServerTopic[] = [
   { id: AI_HEALTH_TOPIC, label: 'AI: Sensor health timeline', unit: 'none' },
   { id: AI_DIAGNOSIS_TOPIC, label: 'AI: Stall diagnosis', unit: 'none' },

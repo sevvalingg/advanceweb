@@ -18,6 +18,8 @@ import {
   AI_DIAGNOSIS_TOPIC,
   AI_TOPICS,
   DEFAULT_SERVER_URL,
+  EVENTS_TOPIC,
+  EVENT_TOPICS,
   MyDataSourceOptions,
   MyQuery,
   ServerTopic,
@@ -30,6 +32,7 @@ import {
 } from './types';
 import { generateSeries } from './mock/telemetry';
 import { HealthAnalysis, HealthState, analyzeSensorHealth } from './ai/sensorHealth';
+import { Series, TelemetryEvent, buildEvents } from './events';
 
 const MIN_STEP_MS = 50;
 const AI_REFRESH_MS = 5000;
@@ -58,6 +61,8 @@ export class DataSource extends DataSourceApi<MyQuery, MyDataSourceOptions> {
     super(instanceSettings);
     this.mode = instanceSettings.jsonData.mode ?? 'mock';
     this.serverUrl = (instanceSettings.jsonData.serverUrl || DEFAULT_SERVER_URL).replace(/\/+$/, '');
+    // Lets a dashboard use this data source for annotations: the events topic becomes vertical markers.
+    this.annotations = { getDefaultQuery: () => ({ topic: EVENTS_TOPIC }) };
   }
 
   /** WebSocket address of the server (http -> ws, https -> wss). */
@@ -83,7 +88,7 @@ export class DataSource extends DataSourceApi<MyQuery, MyDataSourceOptions> {
       }));
     }
     const topics = await this.get<ServerTopic[]>('/topics');
-    return [...topics, ...AI_TOPICS];
+    return [...topics, ...EVENT_TOPICS, ...AI_TOPICS];
   }
 
   query(options: DataQueryRequest<MyQuery>): Observable<DataQueryResponse> {
@@ -92,6 +97,9 @@ export class DataSource extends DataSourceApi<MyQuery, MyDataSourceOptions> {
     const maxPoints = options.maxDataPoints ?? 1000;
 
     const streams = options.targets.map((target) => {
+      if (this.mode === 'server' && target.topic === EVENTS_TOPIC) {
+        return from(this.eventsFrame(target.refId, rangeFrom, rangeTo).then((f) => ({ data: [f], key: target.refId })));
+      }
       if (this.mode === 'server' && isAiTopic(target.topic)) {
         return this.queryAi(target, rangeFrom, rangeTo);
       }
@@ -182,6 +190,20 @@ export class DataSource extends DataSourceApi<MyQuery, MyDataSourceOptions> {
         ? diagnosisFrame(target.refId, analysis)
         : healthFrame(target.refId, analysis),
     ];
+  }
+
+  /** Events of the visible range. Only the topics this run has are fetched (JSON runs have no state). */
+  private async eventsFrame(refId: string, rangeFrom: number, rangeTo: number): Promise<DataFrame> {
+    const available = new Set((await this.get<ServerTopic[]>('/topics')).map((t) => t.id));
+    // telemetry_node writes a row every 100 ms; ask for all of them so no state change is dropped.
+    const maxPoints = Math.ceil((rangeTo - rangeFrom) / 100) + 10;
+    const fetchIfAvailable = async (topic: string): Promise<Series | undefined> =>
+      available.has(topic) ? (await this.fetchTelemetry(topic, rangeFrom, rangeTo, maxPoints)).points : undefined;
+
+    const [state, reasons, laneLost, detections] = await Promise.all(
+      ['state', 'reasons', 'lane_lost', 'detections'].map(fetchIfAvailable)
+    );
+    return eventsFrame(refId, buildEvents({ state, reasons, laneLost, detections }));
   }
 
   /** Backfill the visible range over REST, then append the points pushed over the WebSocket. */
@@ -291,7 +313,13 @@ export class DataSource extends DataSourceApi<MyQuery, MyDataSourceOptions> {
  * Time + one value field. Text topics (state, reasons, detections) become a string field, so panels
  * get the words written on the car ("STOP", "sign_stop:0.95") instead of a code.
  */
-export function toFrame(refId: string, label: string, unit: string, times: number[], values: TelemetryValue[]): DataFrame {
+export function toFrame(
+  refId: string,
+  label: string,
+  unit: string,
+  times: number[],
+  values: TelemetryValue[]
+): DataFrame {
   const isText = unit === 'string' || values.some((v) => typeof v === 'string');
   return createDataFrame({
     refId,
@@ -301,6 +329,24 @@ export function toFrame(refId: string, label: string, unit: string, times: numbe
       isText
         ? { name: label, type: FieldType.string, values: values.map(String), config: { displayName: label } }
         : { name: label, type: FieldType.number, values, config: { unit, displayName: label } },
+    ],
+  });
+}
+
+/**
+ * Events as a frame with the field names Grafana reads for annotations (time, timeEnd, title, text, tags).
+ * The same frame shows as a table when the events topic is queried in a panel.
+ */
+export function eventsFrame(refId: string, events: TelemetryEvent[]): DataFrame {
+  return createDataFrame({
+    refId,
+    name: 'AutoTrack events',
+    fields: [
+      { name: 'time', type: FieldType.time, values: events.map((e) => e.time) },
+      { name: 'timeEnd', type: FieldType.time, values: events.map((e) => e.timeEnd ?? e.time) },
+      { name: 'title', type: FieldType.string, values: events.map((e) => e.title) },
+      { name: 'text', type: FieldType.string, values: events.map((e) => e.text) },
+      { name: 'tags', type: FieldType.other, values: events.map((e) => e.tags) },
     ],
   });
 }

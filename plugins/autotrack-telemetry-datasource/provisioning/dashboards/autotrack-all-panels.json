@@ -1,6 +1,20 @@
 {
   "annotations": {
-    "list": []
+    "list": [
+      {
+        "datasource": {
+          "type": "autotrack-telemetry-datasource",
+          "uid": "autotrack-telemetry-23kasim"
+        },
+        "enable": true,
+        "iconColor": "orange",
+        "name": "AutoTrack olayları (durum, şerit kaybı, tespit)",
+        "target": {
+          "refId": "Anno",
+          "topic": "events"
+        }
+      }
+    ]
   },
   "editable": true,
   "graphTooltip": 1,
@@ -326,6 +340,57 @@
         "overrides": []
       },
       "options": {}
+    },
+    {
+      "id": 8,
+      "type": "table",
+      "title": "Olaylar (annotation olarak da tüm grafiklerde)",
+      "datasource": {
+        "type": "autotrack-telemetry-datasource",
+        "uid": "autotrack-telemetry-23kasim"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 58,
+        "w": 24,
+        "h": 9
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "autotrack-telemetry-datasource",
+            "uid": "autotrack-telemetry-23kasim"
+          },
+          "topic": "events"
+        }
+      ],
+      "options": {
+        "showHeader": true,
+        "sortBy": [
+          {
+            "displayName": "time",
+            "desc": true
+          }
+        ]
+      },
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "timeEnd"
+            },
+            "properties": [
+              {
+                "id": "custom.hidden",
+                "value": true
+              }
+            ]
+          }
+        ]
+      }
     }
   ]
 }
