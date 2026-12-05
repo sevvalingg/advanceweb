@@ -376,7 +376,7 @@ export function scorecardMarkdown(
     `| Şerit bulunma | %${md(s.validPct)} |`,
     `| Ortalama / RMS / %95 / en büyük sapma | ${md(s.meanAbsCm)} / ${md(s.rmsCm)} / ${md(s.p95Cm)} / ${md(s.maxAbsCm)} cm |`,
     `| Kırpma sınırında | %${md(s.clippedPct)} |`,
-    `| Zıplama (> 10 cm/kare) | ${s.jumps} |`,
+    `| Zıplama (> 10 cm/kare) | ${s.jumps < 0 ? '– (veri seyreltilmiş)' : s.jumps} |`,
     `| Şerit kaybı (≥ 0,5 sn) | ${s.laneLosses} |`,
   ];
   if (response && Number.isFinite(response.r)) {
@@ -390,3 +390,22 @@ export function scorecardMarkdown(
   }
   return lines.join('\n') + '\n';
 }
+
+/**
+ * Ardışık ölçümler arasındaki ortanca süre (ms). telemetry_node 100 ms'de bir yazar; bundan çok daha büyükse veri
+ * Grafana'nın "Max data points" sınırı yüzünden seyreltilmiştir ve zıplama ile direksiyon tepkisi anlamsızlaşır.
+ */
+export function medianIntervalMs(samples: Sample[]): number {
+  const d: number[] = [];
+  for (let i = 1; i < samples.length; i++) {
+    d.push(samples[i].t - samples[i - 1].t);
+  }
+  if (!d.length) {
+    return 0;
+  }
+  d.sort((a, b) => a - b);
+  return d[Math.floor(d.length / 2)];
+}
+
+/** Bu süreden seyrek ölçümlerde zıplama ve direksiyon tepkisi hesaplanmaz. */
+export const SPARSE_INTERVAL_MS = 250;

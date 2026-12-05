@@ -16,6 +16,8 @@ import {
   laneLossSpans,
   lineCountBreakdown,
   maskByLineCount,
+  medianIntervalMs,
+  SPARSE_INTERVAL_MS,
   nearestIndex,
   radFactor,
   scorecardMarkdown,
@@ -524,21 +526,27 @@ export const SimplePanel: React.FC<Props> = ({ data, width, height, options, onC
   const lane = zoom ? laneAll.filter((s) => s.t >= zoom.from && s.t <= zoom.to) : laneAll;
   const endT = lane.length ? lane[lane.length - 1].t : Infinity;
 
-  const jumps = findJumps(lane, jumpCm);
+  // Grafana uzun aralıklarda veriyi seyreltir (Max data points); o zaman ardışık iki ölçüm arasında saniyeler olur
+  // ve zıplama ile direksiyon tepkisi ölçüm hatasını değil seyreltmeyi gösterir. Bu durumda ikisini hesaplamıyoruz.
+  const intervalMs = medianIntervalMs(lane);
+  const sparse = intervalMs > SPARSE_INTERVAL_MS;
+  const jumps = sparse ? [] : findJumps(lane, jumpCm);
   const losses = laneLossSpans(lane, 500);
   const useActive = options.autonomousOnly !== false && active.length > 0;
   const segments = useActive ? splitByActive(lane, active) : [lane];
   const activeSeconds =
     segments.reduce((a, seg) => a + (seg.length > 1 ? seg[seg.length - 1].t - seg[0].t : 0), 0) / 1000;
-  const summary = lane.length ? summarizeSegments(segments, bandCm, jumpCm) : null;
+  const rawSummary = lane.length ? summarizeSegments(segments, bandCm, jumpCm) : null;
+  const summary = rawSummary && sparse ? { ...rawSummary, jumps: -1 } : rawSummary;
   const events = readEvents(data.annotations);
 
   // Analizler: direksiyon tepkisi (0–1,5 sn gecikme) ve çizgi sayısına göre karne
   const lags = Array.from({ length: 16 }, (_, i) => i * 100);
-  const response = steerSig && lane.length ? steeringResponse(segments, steerSig.samples, lags) : [];
+  const response = steerSig && lane.length && !sparse ? steeringResponse(segments, steerSig.samples, lags) : [];
   const usable = response.filter((r) => Number.isFinite(r.r) && r.n >= 30);
   const bestResponse = usable.length ? usable.reduce((a, b) => (b.r > a.r ? b : a)) : undefined;
-  const byLines = linesSig && lane.length ? lineCountBreakdown(segments, linesSig.samples, jumpCm) : [];
+  const byLines =
+    linesSig && lane.length ? lineCountBreakdown(segments, linesSig.samples, sparse ? Infinity : jumpCm) : [];
 
   const copyScorecard = async () => {
     if (!summary) {
@@ -651,6 +659,13 @@ export const SimplePanel: React.FC<Props> = ({ data, width, height, options, onC
                 </Button>
               )}
             </div>
+            {sparse && (
+              <div className={styles.warning} data-testid="lane-sparse-warning">
+                Veri seyreltilmiş (ölçümler arası ~{fmt(intervalMs / 1000)} sn, kayıtta 0,1 sn): zıplama ve direksiyon
+                tepkisi hesaplanmadı. Zaman aralığını daraltın ya da panelin Query options → Max data points değerini
+                artırın.
+              </div>
+            )}
             <LaneChart
               samples={lane}
               lines={linesSig ? linesSig.samples : []}
@@ -699,7 +714,11 @@ export const SimplePanel: React.FC<Props> = ({ data, width, height, options, onC
             {tile('%95', `${fmt(summary.p95Cm)} cm`)}
             {tile('En büyük', `${fmt(summary.maxAbsCm)} cm`)}
             {tile('Kırpmada', `%${fmt(summary.clippedPct)}`, summary.clippedPct < 5)}
-            {tile('Zıplama', `${summary.jumps}`, summary.jumps === 0)}
+            {tile(
+              'Zıplama',
+              summary.jumps < 0 ? '–' : `${summary.jumps}`,
+              summary.jumps < 0 ? undefined : summary.jumps === 0
+            )}
             {tile('Şerit kaybı (≥ 0,5 sn)', `${summary.laneLosses}`, summary.laneLosses === 0)}
           </div>
         </div>
@@ -837,6 +856,11 @@ const getStyles = (theme: GrafanaTheme2) => ({
     font-size: 18px;
     font-weight: ${theme.typography.fontWeightMedium};
     font-variant-numeric: tabular-nums;
+  `,
+  warning: css`
+    color: ${theme.colors.warning.text};
+    font-size: ${theme.typography.bodySmall.fontSize};
+    margin-bottom: ${theme.spacing(0.5)};
   `,
   table: css`
     width: 100%;

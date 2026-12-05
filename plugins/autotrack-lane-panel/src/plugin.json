@@ -4,12 +4,7 @@
   "name": "Lane",
   "id": "autotrack-lane-panel",
   "info": {
-    "keywords": [
-      "panel",
-      "autotrack",
-      "lane",
-      "telemetry"
-    ],
+    "keywords": ["panel", "autotrack", "lane", "telemetry"],
     "description": "AutoTrack AI lane panel: lane offset with jump and lane-loss marks, top-down view, speed, steering and a drive scorecard",
     "author": {
       "name": "Şevval Boyraz"

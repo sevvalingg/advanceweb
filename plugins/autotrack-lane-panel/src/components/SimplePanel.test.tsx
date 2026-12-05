@@ -85,4 +85,20 @@ describe('SimplePanel', () => {
     fireEvent.mouseMove(screen.getByTestId('lane-chart'), { clientX: 0 });
     expect(screen.getByTestId('lane-chart-tooltip')).toHaveTextContent('DRIVE → STOP');
   });
+
+  it('seyreltilmiş veride zıplama hesaplamaz ve uyarı gösterir', () => {
+    const frame = csvFrame();
+    const t = frame.fields.find((f) => f.name === 't_s')!;
+    t.values = t.values.map((_: number, i: number) => 100 + i * 2); // 2 sn arayla
+    const props: any = {
+      data: { series: [frame], state: LoadingState.Done, timeRange: getDefaultTimeRange() },
+      width: 900,
+      height: 600,
+      options: { goodBandCm: 10, jumpThresholdCm: 10, invertOffset: false, autonomousOnly: true },
+      onChangeTimeRange: jest.fn(),
+    };
+    render(<SimplePanel {...props} />);
+    expect(screen.getByTestId('lane-sparse-warning')).toHaveTextContent('Veri seyreltilmiş');
+    expect(screen.getByText(/0 zıplama/)).toBeInTheDocument();
+  });
 });
