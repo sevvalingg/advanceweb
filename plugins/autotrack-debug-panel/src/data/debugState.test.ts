@@ -163,3 +163,32 @@ describe('formatTime', () => {
     expect(formatTime(745300)).toBe('12:25.3');
   });
 });
+
+describe('the AutoTrack telemetry data source', () => {
+  // One frame per topic, epoch-ms time; numeric topics carry readable labels, text topics their column name.
+  const times = [1765000000000, 1765000000100, 1765000000200];
+  const topic = (name: string, type: FieldType, values: unknown[]) =>
+    createDataFrame({
+      name,
+      fields: [
+        { name: 'Time', type: FieldType.time, values: times },
+        { name, type, values, config: { displayName: name } },
+      ],
+    });
+
+  it('reads its text fields and its labels for detection rate and latency', () => {
+    const view = buildDebugState([
+      topic('state', FieldType.string, ['DRIVE', 'DRIVE', 'STOP']),
+      topic('reasons', FieldType.string, ['yol acik', 'yol acik', 'dur levhasi']),
+      topic('detections', FieldType.string, ['', 'light_red:0.91 sign_stop:0.88', '']),
+      topic('Detector results per second', FieldType.number, [12, 11, 12]),
+      topic('Detection latency', FieldType.number, [90, 95, 88]),
+    ]);
+    expect(view.state.current?.state).toBe('STOP');
+    expect(view.reasons.current).toEqual(['dur levhasi']);
+    expect(view.detection.last).toMatchObject({ cls: 'light_red', conf: 0.91, t: times[1] });
+    expect(view.detection.last?.all.map((d) => d.cls)).toEqual(['light_red', 'sign_stop']);
+    expect(view.detectionsFps).toEqual({ present: true, value: 12 });
+    expect(view.latencyMs).toEqual({ present: true, value: 88 });
+  });
+});

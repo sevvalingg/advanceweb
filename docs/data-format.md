@@ -1,6 +1,6 @@
 # AutoTrack telemetry CSV format
 
-> **Status: DRAFT for team review.** This version replaces the first draft. Instead of inventing new
+> **Status: agreed by the team** (questions 1–3 answered on 5 December). This version replaced the first draft. Instead of inventing new
 > column names, it adopts the columns that AutoTrack's `telemetry_node` already writes on the Jetson, as
 > Esma proposed, so a run recorded on the track is read by every plugin without converting it.
 > Real examples: `mock-server/data/23kasim/` (PR #4). Open questions are at the end.
@@ -31,7 +31,7 @@
 | 10 | `line_count` | 0/1/2 | `/lane_error` z | Lane lines seen; 0 = lane lost |
 | 11 | `obstacle_m` | m | `/autotrack/obstacle` x | Nearest obstacle ahead, from the LiDAR |
 | 12 | `obstacle_valid` | 0/1 | `/autotrack/obstacle` y | |
-| 13 | `detections` | – | `/autotrack/detections` | `class:confidence`, several separated by a space (e.g. `sign_stop:0.95`); see question 1 |
+| 13 | `detections` | – | `/autotrack/detections` | `class:confidence`, several separated by **one space** (`" ".join` in telemetry_node), e.g. `light_red:0.91 sign_stop:0.88`; empty = nothing seen |
 | 14 | `odom_speed_mps` | m/s | `/odom` | **Not reliable**: the VESC reports a constant 0.864 at 0.2–0.3 m/s and 0 at 0.15 m/s. Only "is the motor turning" |
 | 15 | `camera_fps` | Hz | camera | Empty when the camera is not recorded |
 | 16 | `lane_fps` | Hz | `/lane_error` | Messages in the last 1 s |
@@ -94,21 +94,26 @@ way, by comparing a row with the one before it.
 ## 7. How the plugins read the format
 
 - **Data source** (Esma): reads a CSV run with `mock-server/telemetry_csv.ts` (PR #4) and serves the
-  numeric columns as topics. Text columns (`state`, `reasons`, `detections`) also need to be served as
-  string fields for the debug panel; see question 2.
+  numeric columns as topics, and `state`, `reasons` and `detections` as string fields with the same names
+  (PR #6).
 - **Lane panel** (Şevval): `speed_out`, `steering_cmd`, `lateral_error_m`, `heading_error_rad`, `line_count`.
 - **Debug panel** (Meryem Betül): `state`, `reasons`, `detections`, `detections_fps`,
-  `detection_latency_ms`, `camera_fps`, and `task` / `tasks_done` when they exist. It also reads the CSV
-  directly through TestData, so it works before the data source serves text columns.
+  `detection_latency_ms`, `camera_fps`, and `task` / `tasks_done` when they exist; for its AI part also
+  `lateral_error_m`, `steering_cmd`, `heading_error_rad`, `line_count`, `speed_out` and `manual`. It reads
+  the CSV directly through TestData too, and recognises the data source's field labels.
 
-## 8. Open questions
+## 8. Decisions and open questions
 
-1. **Esma:** in `detections`, are several objects separated by a space (as in the `23kasim` README) or by
-   `;` (as in your message)? The recording never has more than one detection per row, so the data does not
-   show it. The debug panel accepts both for now.
-2. **Esma:** can the data source serve `state`, `reasons` and `detections` as string fields, next to
-   `state_code`?
-3. **Esma / Şevval:** do we agree that `lateral_error_m` needs no sign conversion (section 3)? An earlier
-   version of this draft wrongly said the data source should flip it.
+Answered:
+
+1. **`detections` separator: a space.** Esma checked `telemetry_node`: the objects are joined with
+   `" ".join`, e.g. `light_red:0.91 sign_stop:0.88`. (An earlier message said `;`; that was a mistake.)
+2. **Text fields:** the data source serves `state`, `reasons` and `detections` as string fields, next to
+   `state_code` (PR #6).
+3. **`lateral_error_m` needs no sign conversion** (section 3). Esma and Şevval agreed; the data source
+   serves the raw value.
+
+Still open:
+
 4. **To ask Meryem Nur (AutoTrack decision engine):** could the decision node publish the current course
    task, so `task` and `tasks_done` can be written? Until then the debug panel cannot show task progress.
