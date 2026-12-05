@@ -28,7 +28,7 @@
 | 7 | `speed_out` | m/s | `/drive` | After the speed limiter and curve slow-down. **Use this for speed charts** |
 | 8 | `lateral_error_m` | m | `/lane_error` x | **+ = lane centre is to the RIGHT of the car**, i.e. the car is left of it (section 3) |
 | 9 | `heading_error_rad` | rad | `/lane_error` y | |
-| 10 | `line_count` | 0/1/2 | `/lane_error` z | Lane lines seen; 0 = lane lost |
+| 10 | `line_count` | 0/1/2 | `/lane_error` z | Lane lines seen; 0 = lane lost (the lane panel counts these rows as lane loss) |
 | 11 | `obstacle_m` | m | `/autotrack/obstacle` x | Nearest obstacle ahead, from the LiDAR |
 | 12 | `obstacle_valid` | 0/1 | `/autotrack/obstacle` y | |
 | 13 | `detections` | – | `/autotrack/detections` | `class:confidence`, several separated by **one space** (`" ".join` in telemetry_node), e.g. `light_red:0.91 sign_stop:0.88`; empty = nothing seen |
@@ -43,6 +43,12 @@ Detection classes, same names and order as `configs/classes.txt` in the AutoTrac
 `pedestrian`.
 
 Things to know when reading a run:
+
+- **Lane width: 67.5 cm** (centre of one tape to the centre of the other, measured on the track). Lane
+  detection gives only `lateral_error_m`, `heading_error_rad` and `line_count`, no separate distances to
+  the left and right boundary. When `line_count` = 2 they can be derived: left = 33.75 cm − car offset,
+  right = 33.75 cm + car offset, where the car offset is `lateral_error_m` (+ = car left of the centre).
+  If a separate measurement is needed, Şevval can add it to `lane_node`.
 
 - `state = DRIVE` does not always mean the car is moving: when RB is released the car stops, but the
   decision node may stay in DRIVE and keep computing a steering angle. Use `speed_out` and `manual` too.
