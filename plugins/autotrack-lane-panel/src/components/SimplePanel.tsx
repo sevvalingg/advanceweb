@@ -7,6 +7,7 @@ import {
   AUTONOMOUS_STATES,
   AUTONOMOUS_STATE_CODES,
   CLIP_CM,
+  combineActive,
   LANE_WIDTH_CM,
   Sample,
   Span,
@@ -398,9 +399,10 @@ export const SimplePanel: React.FC<Props> = ({ data, width, height, options, onC
   const steerSig = pick(numeric, [/\bsteering_cmd\b/i, /steer|direksiyon/i]);
   const stateText = pick(text, [/^state$/i]);
   const stateCode = pick(numeric, [/\bstate_code\b/i, /^state \(/i]);
+  const manualSig = pick(numeric, [/^manual$/i, /\bmanual_active\b/i, /manual control/i]);
 
-  // Otonom sürüş anları: state metni ya da state_code sayısından 1/0 serisi
-  const active: Sample[] = stateText
+  // Otonom sürüş anları: durum DRIVE / SLOW_DOWN (state metni ya da state_code) ve sürücü devralmamış (manual ≠ 1)
+  const stateActive: Sample[] = stateText
     ? stateText.samples.map((s) => ({ t: s.t, v: s.s === null ? null : AUTONOMOUS_STATES.includes(s.s) ? 1 : 0 }))
     : stateCode
       ? stateCode.samples.map((s) => ({
@@ -408,6 +410,7 @@ export const SimplePanel: React.FC<Props> = ({ data, width, height, options, onC
           v: s.v === null ? null : AUTONOMOUS_STATE_CODES.includes(s.v) ? 1 : 0,
         }))
       : [];
+  const active = combineActive(stateActive, manualSig ? manualSig.samples : []);
 
   // Sapma: pozitif = araç şerit ortasının solunda. Çizgi görülmeyen anlar "şerit yok".
   const sign = options.invertOffset ? -1 : 1;
@@ -553,7 +556,7 @@ export const SimplePanel: React.FC<Props> = ({ data, width, height, options, onC
           <div className={styles.title}>
             Sürüş karnesi ·{' '}
             {useActive
-              ? `yalnızca otonom sürüş (DRIVE / SLOW_DOWN), ${fmt(activeSeconds, 0)} sn`
+              ? `yalnızca otonom sürüş (DRIVE / SLOW_DOWN, devralma yok), ${fmt(activeSeconds, 0)} sn`
               : active.length
                 ? 'tüm kayıt'
                 : 'tüm kayıt (durum verisi yok)'}

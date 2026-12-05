@@ -1,4 +1,5 @@
 import {
+  combineActive,
   countLaneLosses,
   findJumps,
   maskByLineCount,
@@ -114,5 +115,22 @@ describe('nearestIndex', () => {
     expect(nearestIndex(x, 70)).toBe(1);
     expect(nearestIndex(x, 120)).toBe(2);
     expect(nearestIndex(x, 999)).toBe(3);
+  });
+});
+
+describe('combineActive', () => {
+  it('durum otonom olsa da sürücü devraldıysa (manual = 1) otonom saymaz', () => {
+    const state = s([1, 1, 1, 0]);
+    const manual = s([0, 1, 0, 0]);
+    expect(combineActive(state, manual).map((x) => x.v)).toEqual([1, 0, 1, 0]);
+  });
+  it('manual verisi yoksa durumu olduğu gibi kullanır', () => {
+    expect(combineActive(s([1, 0]), []).map((x) => x.v)).toEqual([1, 0]);
+  });
+  it('durum verisi yoksa yalnızca manual serisine bakar', () => {
+    expect(combineActive([], s([0, 1])).map((x) => x.v)).toEqual([1, 0]);
+  });
+  it('ikisi de yoksa boş döner', () => {
+    expect(combineActive([], [])).toEqual([]);
   });
 });
