@@ -14,6 +14,7 @@ diagnoses sensor dropouts.
 | Meryem Esma Eröz | [`autotrack-telemetry-datasource`](plugins/autotrack-telemetry-datasource) | Data source |
 | Şevval Boyraz | [`autotrack-lane-panel`](plugins/autotrack-lane-panel) | Panel |
 | Meryem Betül Abdulrahman | [`autotrack-debug-panel`](plugins/autotrack-debug-panel) | Panel |
+| Meryem Esma Eröz (additional panel) | [`autotrack-summary-panel`](plugins/autotrack-summary-panel) | Panel |
 
 Each plugin shows its developer's name in its UI and has its own README. All three read the same shared
 format, the columns that AutoTrack's `telemetry_node` writes on the car ([`docs/data-format.md`](docs/data-format.md)),
@@ -81,7 +82,7 @@ provisioned automatically. Stop everything with `docker compose down`.
 
 ## All panels together
 
-The data source's Grafana also loads the two panel plugins and provisions an **AutoTrack – Tüm paneller**
+The data source's Grafana also loads the panel plugins (lane, debug and the run summary) and provisions an **AutoTrack – Tüm paneller**
 dashboard: the lane panel and Grafana's own panels read the real 23 November track day live from the data
 source (a second mock server on port 8081 replays it), and the debug panel shows a clip of the same day.
 
@@ -89,6 +90,7 @@ source (a second mock server on port 8081 replays it), and the debug panel shows
 cd advanceweb/plugins
 (cd autotrack-lane-panel && npm install && npm run build)
 (cd autotrack-debug-panel && npm install && npm run build)
+(cd autotrack-summary-panel && npm install && npm run build)
 cd autotrack-telemetry-datasource
 npm install && npm run build
 docker compose up -d   # Grafana + mock server (20 Oct, :8080) + mock server (23 Nov, :8081)
@@ -315,6 +317,7 @@ advanceweb/
 └── plugins/
     ├── autotrack-lane-panel/              lane panel (Şevval), see its README
     ├── autotrack-debug-panel/             debug panel (Meryem Betül), see its README
+    ├── autotrack-summary-panel/           run summary panel (Meryem Esma, additional panel), see its README
     └── autotrack-telemetry-datasource/
         ├── src/
         │   ├── datasource.ts              queries, streaming, AI frames, error handling
@@ -344,8 +347,9 @@ advanceweb/
 | WebSocket | Live streaming from `/stream`, live dashboard (`liveNow`) |
 | AI | Two client-side analyses, each backed by a reproducible study: sensor health (k-means thresholds, joint health timeline, overlap/lag diagnosis, 20 Oct) and perception pipeline health on real track data (k-means thresholds, overlap, 30-second rhythm found by autocorrelation, system-wide vs camera-only check, frozen-data check, 23 Nov) |
 | Panel ops (lane panel, Şevval) | Real data from a Grafana query (data source or TestData CSV), 4 options, hover tooltip and click-to-zoom on the dashboard time range, responsive layout, jump / lane-loss detection and drive scorecard in the browser; details in [its README](plugins/autotrack-lane-panel/README.md#bonus-claims-şevval-boyraz) |
+| Additional panel (run summary, Meryem Esma) | Clickable run summary built on the data source's Events topic: tiles, event timeline, stop reasons and detections, 5 options, click-to-zoom, responsive; details in [its README](plugins/autotrack-summary-panel/README.md#bonus-claims-meryem-esma-eröz) |
 | Panel (debug panel, Meryem Betül) | See [its README](plugins/autotrack-debug-panel/README.md) |
-| Test | Data source: 23 unit tests + 5 end-to-end tests · mock server: 11 tests · lane panel: 22 unit + 2 end-to-end tests · debug panel: see its README |
+| Test | Data source: 23 unit tests + 5 end-to-end tests · mock server: 11 tests · lane panel: 22 unit + 2 end-to-end tests · summary panel: 12 unit tests · debug panel: see its README |
 | GitHub | Public repository |
 | Documentation | This README, one README per plugin, `docs/data-format.md`, `docs/sensor-stall-analysis.md` and `docs/perception-stall-analysis.md` |
 | YouTube | Demo video: *link will be added* |

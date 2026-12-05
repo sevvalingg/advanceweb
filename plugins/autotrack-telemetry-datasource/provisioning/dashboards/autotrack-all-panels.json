@@ -491,6 +491,39 @@
           }
         ]
       }
+    },
+    {
+      "id": 11,
+      "type": "autotrack-summary-panel",
+      "title": "Sürüş özeti (olaylar, son 5 dk)",
+      "datasource": {
+        "type": "autotrack-telemetry-datasource",
+        "uid": "autotrack-telemetry-23kasim"
+      },
+      "timeFrom": "5m",
+      "gridPos": {
+        "x": 0,
+        "y": 80,
+        "w": 24,
+        "h": 12
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "autotrack-telemetry-datasource",
+            "uid": "autotrack-telemetry-23kasim"
+          },
+          "topic": "events"
+        }
+      ],
+      "options": {
+        "showState": true,
+        "showLane": true,
+        "showDetections": true,
+        "maxItems": 8,
+        "zoomSeconds": 10
+      }
     }
   ]
 }

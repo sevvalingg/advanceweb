@@ -1,0 +1,30 @@
+{
+  "$schema": "https://raw.githubusercontent.com/grafana/grafana/main/docs/sources/developers/plugins/plugin.schema.json",
+  "type": "panel",
+  "name": "AutoTrack run summary",
+  "id": "autotrack-summary-panel",
+  "info": {
+    "keywords": ["panel", "autotrack", "events", "summary", "telemetry"],
+    "description": "AutoTrack AI run summary: state changes, stops and their reasons, lane losses and detections of a run, with a clickable event timeline",
+    "author": {
+      "name": "Meryem Esma Eröz"
+    },
+    "logos": {
+      "small": "img/logo.svg",
+      "large": "img/logo.svg"
+    },
+    "links": [
+      {
+        "name": "GitHub",
+        "url": "https://github.com/sevvalingg/advanceweb"
+      }
+    ],
+    "screenshots": [],
+    "version": "%VERSION%",
+    "updated": "%TODAY%"
+  },
+  "dependencies": {
+    "grafanaDependency": ">=13.2.0",
+    "plugins": []
+  }
+}
