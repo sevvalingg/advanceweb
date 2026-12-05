@@ -34,8 +34,12 @@ export interface TelemetryResponse {
   topic: string;
   label: string;
   unit: string;
-  points: Array<[number, number]>;
+  /** Numbers for most topics; strings for the text topics (state, reasons, detections). */
+  points: Array<[number, TelemetryValue]>;
 }
+
+/** One value sent by the server. */
+export type TelemetryValue = number | string;
 
 export interface MyQuery extends DataQuery {
   topic: string;
@@ -47,7 +51,7 @@ export interface MyQuery extends DataQuery {
 /** Message pushed by the AutoTrack server's /stream WebSocket. */
 export interface StreamMessage {
   topic: string;
-  points: Array<[number, number]>;
+  points: Array<[number, TelemetryValue]>;
 }
 
 /**

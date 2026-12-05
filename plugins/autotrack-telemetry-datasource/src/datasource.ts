@@ -26,6 +26,7 @@ import {
   TOPICS,
   TelemetryResponse,
   TelemetryTopic,
+  TelemetryValue,
 } from './types';
 import { generateSeries } from './mock/telemetry';
 import { HealthAnalysis, HealthState, analyzeSensorHealth } from './ai/sensorHealth';
@@ -175,7 +176,7 @@ export class DataSource extends DataSourceApi<MyQuery, MyDataSourceOptions> {
       this.fetchTelemetry('lidar_hz', rangeFrom, rangeTo, maxPoints),
       this.fetchTelemetry('camera_fps', rangeFrom, rangeTo, maxPoints),
     ]);
-    const analysis = analyzeSensorHealth(lidar.points, camera.points);
+    const analysis = analyzeSensorHealth(numericPoints(lidar.points), numericPoints(camera.points));
     return [
       target.topic === AI_DIAGNOSIS_TOPIC
         ? diagnosisFrame(target.refId, analysis)
@@ -193,7 +194,7 @@ export class DataSource extends DataSourceApi<MyQuery, MyDataSourceOptions> {
     return new Observable<DataQueryResponse>((subscriber) => {
       const windowMs = rangeTo - rangeFrom;
       const times: number[] = [];
-      const values: number[] = [];
+      const values: TelemetryValue[] = [];
       let label = target.topic;
       let unit = 'none';
       let socket: WebSocket | undefined;
@@ -254,15 +255,8 @@ export class DataSource extends DataSourceApi<MyQuery, MyDataSourceOptions> {
     });
   }
 
-  private toFrame(refId: string, label: string, unit: string, times: number[], values: number[]): DataFrame {
-    return createDataFrame({
-      refId,
-      name: label,
-      fields: [
-        { name: 'Time', type: FieldType.time, values: times },
-        { name: label, type: FieldType.number, values, config: { unit, displayName: label } },
-      ],
-    });
+  private toFrame(refId: string, label: string, unit: string, times: number[], values: TelemetryValue[]): DataFrame {
+    return toFrame(refId, label, unit, times, values);
   }
 
   /** GET a JSON resource from the AutoTrack server; failures become readable errors. */
@@ -291,6 +285,29 @@ export class DataSource extends DataSourceApi<MyQuery, MyDataSourceOptions> {
       return { status: 'error', message: err instanceof Error ? err.message : String(err) };
     }
   }
+}
+
+/**
+ * Time + one value field. Text topics (state, reasons, detections) become a string field, so panels
+ * get the words written on the car ("STOP", "sign_stop:0.95") instead of a code.
+ */
+export function toFrame(refId: string, label: string, unit: string, times: number[], values: TelemetryValue[]): DataFrame {
+  const isText = unit === 'string' || values.some((v) => typeof v === 'string');
+  return createDataFrame({
+    refId,
+    name: label,
+    fields: [
+      { name: 'Time', type: FieldType.time, values: times },
+      isText
+        ? { name: label, type: FieldType.string, values: values.map(String), config: { displayName: label } }
+        : { name: label, type: FieldType.number, values, config: { unit, displayName: label } },
+    ],
+  });
+}
+
+/** Only the numeric points (the AI analysis works on numbers). */
+export function numericPoints(points: Array<[number, TelemetryValue]>): Array<[number, number]> {
+  return points.filter((p): p is [number, number] => typeof p[1] === 'number');
 }
 
 /** Joint health state per second, coloured by the value mappings; the diagnosis is attached as a notice. */

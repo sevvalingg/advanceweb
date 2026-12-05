@@ -33,7 +33,7 @@ Deno.test('empty cells are skipped, not read as 0', () => {
 
 Deno.test('steering is converted from rad to degrees', () => {
   const run = parseTelemetryCsv(CSV, 't');
-  assertAlmostEquals(run.series.steering_cmd[1][1], 10.0, 0.01); // 0.1745 rad
+  assertAlmostEquals(Number(run.series.steering_cmd[1][1]), 10.0, 0.01); // 0.1745 rad
 });
 
 Deno.test('obstacle_front only while the LiDAR reading is valid', () => {
@@ -76,5 +76,20 @@ Deno.test('real 23 Nov sample loads', async () => {
   assertEquals(run.duration_ms, 30000);
   // the stop sign makes the car stop at least once in this clip
   assertEquals(run.series.state_code.some((p) => p[1] === STATE_CODES.STOP), true);
-  assertEquals(run.series.detection_count.some((p) => p[1] > 0), true);
+  assertEquals(run.series.detection_count.some((p) => Number(p[1]) > 0), true);
+});
+
+Deno.test('state, reasons and detections are also kept as text', () => {
+  const run = parseTelemetryCsv(CSV, 't');
+  assertEquals(run.series.state.map((p) => p[1]), ['DRIVE', 'SLOW_DOWN', 'STOP']);
+  // a reason with a ';' inside stays one value (the CSV only splits on commas)
+  assertEquals(run.series.reasons.map((p) => p[1]), ['yol acik', 'engel yaklasiyor; serit kayip (0.5 sn)', 'dur levhasi']);
+  // sent on every row, '' when nothing is seen; several objects are separated by a space
+  assertEquals(run.series.detections.map((p) => p[1]), ['', 'sign_stop:0.95', 'sign_stop:0.95 light_red:0.80']);
+});
+
+Deno.test('unknown state is kept as text even though its code is -1', () => {
+  const run = parseTelemetryCsv(HEADER + '\n0.0,PARKING,,0,0,0,0,0,0,2,1,1,,0,,0,0,', 't');
+  assertEquals(run.series.state[0][1], 'PARKING');
+  assertEquals(run.series.reasons, undefined); // empty cell = no data
 });

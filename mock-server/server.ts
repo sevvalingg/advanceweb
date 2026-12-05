@@ -40,6 +40,11 @@ const TOPICS: Record<string, TopicMeta> = {
   detections_fps: { label: 'Detector results per second', unit: 'hertz' },
   detection_latency_ms: { label: 'Detection latency', unit: 'ms' },
   odom_speed_mps: { label: 'Odometry speed (unreliable below 0.3 m/s)', unit: 'velocityms' },
+  // Text topics (telemetry CSV runs only). The label is the CSV column name on purpose: panels such as
+  // the debug panel find these values by that name.
+  state: { label: 'state', unit: 'string' },
+  reasons: { label: 'reasons', unit: 'string' },
+  detections: { label: 'detections', unit: 'string' },
 };
 
 async function loadRun(path: string): Promise<Run> {
