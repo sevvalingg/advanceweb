@@ -1,6 +1,20 @@
 {
   "annotations": {
-    "list": []
+    "list": [
+      {
+        "datasource": {
+          "type": "autotrack-telemetry-datasource",
+          "uid": "autotrack-telemetry-23kasim"
+        },
+        "enable": true,
+        "iconColor": "orange",
+        "name": "AutoTrack olayları (durum, şerit kaybı, tespit)",
+        "target": {
+          "refId": "Anno",
+          "topic": "events"
+        }
+      }
+    ]
   },
   "editable": true,
   "graphTooltip": 1,
@@ -327,6 +341,190 @@
         "overrides": []
       },
       "options": {}
+    },
+    {
+      "id": 8,
+      "type": "table",
+      "title": "Olaylar (annotation olarak da tüm grafiklerde)",
+      "datasource": {
+        "type": "autotrack-telemetry-datasource",
+        "uid": "autotrack-telemetry-23kasim"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 58,
+        "w": 24,
+        "h": 9
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "autotrack-telemetry-datasource",
+            "uid": "autotrack-telemetry-23kasim"
+          },
+          "topic": "events"
+        }
+      ],
+      "options": {
+        "showHeader": true,
+        "sortBy": [
+          {
+            "displayName": "time",
+            "desc": true
+          }
+        ]
+      },
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "timeEnd"
+            },
+            "properties": [
+              {
+                "id": "custom.hidden",
+                "value": true
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": 9,
+      "type": "state-timeline",
+      "title": "AI: Algılama hattı sağlığı (son 30 dk)",
+      "datasource": {
+        "type": "autotrack-telemetry-datasource",
+        "uid": "autotrack-telemetry-23kasim"
+      },
+      "timeFrom": "30m",
+      "gridPos": {
+        "x": 0,
+        "y": 67,
+        "w": 24,
+        "h": 6
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "autotrack-telemetry-datasource",
+            "uid": "autotrack-telemetry-23kasim"
+          },
+          "topic": "ai_pipeline_health"
+        }
+      ],
+      "options": {
+        "showValue": "never",
+        "mergeValues": true,
+        "rowHeight": 0.8,
+        "legend": {
+          "showLegend": true,
+          "displayMode": "list",
+          "placement": "bottom"
+        }
+      },
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "fillOpacity": 80,
+            "lineWidth": 0
+          }
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 10,
+      "type": "table",
+      "title": "AI: Algılama hattı teşhisi (son 30 dk)",
+      "datasource": {
+        "type": "autotrack-telemetry-datasource",
+        "uid": "autotrack-telemetry-23kasim"
+      },
+      "timeFrom": "30m",
+      "gridPos": {
+        "x": 0,
+        "y": 73,
+        "w": 24,
+        "h": 7
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "autotrack-telemetry-datasource",
+            "uid": "autotrack-telemetry-23kasim"
+          },
+          "topic": "ai_pipeline_diagnosis"
+        }
+      ],
+      "options": {
+        "showHeader": true,
+        "cellHeight": "lg"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "inspect": true,
+            "cellOptions": {
+              "type": "auto",
+              "wrapText": true
+            }
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Diagnosis"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 700
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": 11,
+      "type": "autotrack-summary-panel",
+      "title": "Sürüş özeti (olaylar, son 5 dk)",
+      "datasource": {
+        "type": "autotrack-telemetry-datasource",
+        "uid": "autotrack-telemetry-23kasim"
+      },
+      "timeFrom": "5m",
+      "gridPos": {
+        "x": 0,
+        "y": 80,
+        "w": 24,
+        "h": 12
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "autotrack-telemetry-datasource",
+            "uid": "autotrack-telemetry-23kasim"
+          },
+          "topic": "events"
+        }
+      ],
+      "options": {
+        "showState": true,
+        "showLane": true,
+        "showDetections": true,
+        "maxItems": 8,
+        "zoomSeconds": 10
+      }
     }
   ]
 }

@@ -7,9 +7,14 @@
  *   - an empty cell means "no data", not 0
  *   - steering_cmd is in rad, + = left; it is converted to degrees like the JSON runs
  *   - lateral_error_m: + = lane centre is to the RIGHT of the car
+ *   - detections: several objects in one cell are separated by a space ("sign_stop:0.95 light_red:0.80")
+ *
+ * state, reasons and detections are also kept as text series (TEXT_COLUMNS), so a panel can show
+ * them as they were written on the car, not only as numbers.
  */
 
-export type Point = [number, number];
+/** [time in ms since the start of the run, value]. Text series (state, reasons, detections) carry strings. */
+export type Point = [number, number | string];
 
 export interface Run {
   source: string;
@@ -44,6 +49,9 @@ const NUMERIC_COLUMNS: Record<string, Column> = {
   detections_fps: { topic: 'detections_fps' },
   detection_latency_ms: { topic: 'detection_latency_ms' },
 };
+
+/** CSV columns that are also exposed as text topics, under the same name. */
+export const TEXT_COLUMNS = ['state', 'reasons', 'detections'] as const;
 
 function round(v: number, digits = 4): number {
   const f = 10 ** digits;
@@ -105,6 +113,7 @@ export function parseTelemetryCsv(text: string, source: string, recordedAt = new
 
   const series: Record<string, Point[]> = {};
   const push = (topic: string, t: number, v: number) => (series[topic] ??= []).push([t, round(v)]);
+  const pushText = (topic: string, t: number, v: string) => (series[topic] ??= []).push([t, v]);
 
   let t0: number | null = null;
   let lastT = 0;
@@ -145,6 +154,19 @@ export function parseTelemetryCsv(text: string, source: string, recordedAt = new
 
     const det = (cells[col('detections')] ?? '').trim();
     push('detection_count', t, det === '' ? 0 : det.split(/\s+/).length);
+
+    // Text topics. detections is sent on every row ('' = nothing seen) so a panel knows when an
+    // object disappeared; state and reasons only when the cell has a value (empty = no data).
+    for (const name of TEXT_COLUMNS) {
+      const i = col(name);
+      if (i < 0) {
+        continue;
+      }
+      const text = (cells[i] ?? '').trim();
+      if (text !== '' || name === 'detections') {
+        pushText(name, t, text);
+      }
+    }
   }
 
   return { source, recorded_at: recordedAt, duration_ms: Math.max(lastT, 100), series };

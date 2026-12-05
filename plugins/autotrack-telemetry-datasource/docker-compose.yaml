@@ -3,15 +3,16 @@ services:
     extends:
       file: .config/docker-compose-base.yaml
       service: grafana
-    # The two panel plugins of the group are loaded next to the data source, so that the
-    # "AutoTrack – Tüm paneller" dashboard can show all three. Build them first (npm run build in
-    # plugins/autotrack-lane-panel and plugins/autotrack-debug-panel); a panel whose dist folder is
-    # missing is simply not loaded.
+    # The panel plugins of the group are loaded next to the data source, so that the
+    # "AutoTrack – Tüm paneller" dashboard can show all of them. Build them first (npm run build in
+    # plugins/autotrack-lane-panel, plugins/autotrack-debug-panel and plugins/autotrack-summary-panel);
+    # a panel whose dist folder is missing is simply not loaded.
     volumes:
       - ../autotrack-lane-panel/dist:/var/lib/grafana/plugins/autotrack-lane-panel
       - ../autotrack-debug-panel/dist:/var/lib/grafana/plugins/autotrack-debug-panel
+      - ../autotrack-summary-panel/dist:/var/lib/grafana/plugins/autotrack-summary-panel
     environment:
-      GF_PLUGINS_ALLOW_LOADING_UNSIGNED_PLUGINS: autotrack-telemetry-datasource,autotrack-lane-panel,autotrack-debug-panel
+      GF_PLUGINS_ALLOW_LOADING_UNSIGNED_PLUGINS: autotrack-telemetry-datasource,autotrack-lane-panel,autotrack-debug-panel,autotrack-summary-panel
 
   mock-server:
     image: denoland/deno:2.1.4
