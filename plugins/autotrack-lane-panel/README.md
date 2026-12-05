@@ -17,7 +17,7 @@ a top-down view of the car in the 67.5 cm lane, speed, steering, and a drive sco
 | **Steering** | Steering command in rad and degrees with a turning wheel. The card turns orange when the command reaches the measured limits of the car (+0.31 rad left, −0.26 rad right). |
 | **Offset chart** | Green band: ±10 cm. Dashed lines: lane edges (±33.75 cm). Dotted orange lines: ±30 cm, where the old lane measurement was clipped. **Red lines: jumps**, where two consecutive measurements differ by more than 10 cm (at 0.3 m/s the car cannot move that far in one frame, so this is a measurement error). **Grey areas: lane lost** for at least 0.5 s. |
 | **Top-down view** | The car drawn inside the 67.5 cm lane at its offset, turned by the heading error. |
-| **Drive scorecard** | The browser version of the team's `analyze_run.py`: time within ±10 cm, lane found %, mean / RMS / 95th percentile / max offset, % at the clipping limit, number of jumps and lane losses. By default it counts only the moments when the car drives itself (`DRIVE` / `SLOW_DOWN`), because waiting and manual driving would distort the numbers. |
+| **Drive scorecard** | The browser version of the team's `analyze_run.py`: time within ±10 cm, lane found %, mean / RMS / 95th percentile / max offset, % at the clipping limit, number of jumps and lane losses. By default it counts only the moments when the car drives itself: state `DRIVE` / `SLOW_DOWN` and the driver has not taken over with LB (`manual ≠ 1`), the same definition as the debug panel's AI comparison. Waiting and manual driving would distort the numbers. |
 
 ## Interactivity
 
@@ -40,6 +40,7 @@ The panel finds every value by name, so it works with both data paths of the pro
 | Speed | `speed_out` (fallback `speed_cmd`) | Speed after limiter |
 | Steering | `steering_cmd` (rad or degrees, detected from the values) | Steering command |
 | Driving state | `state` (text) | State (0 STOP, 1 DRIVE, 2 SLOW_DOWN, 3 MANUAL) |
+| Manual takeover | `manual` (0 / 1) | Manual control active |
 | Time | Grafana time field, or `t_s` / `time_ms` | Grafana time field |
 
 **Sign convention:** `lateral_error_m > 0` means the lane centre is to the right of the car, i.e. the **car is
@@ -52,7 +53,7 @@ an offset of 0.
 |---|---|---|
 | İyi bölge (cm) | 10 | Width of the green band and of "within the lane" in the scorecard |
 | Zıplama eşiği (cm) | 10 | A change larger than this between two measurements is marked as a jump |
-| Karneyi yalnızca otonom sürüşten hesapla | on | Count only `DRIVE` / `SLOW_DOWN` moments in the scorecard |
+| Karneyi yalnızca otonom sürüşten hesapla | on | Count only `DRIVE` / `SLOW_DOWN` moments without a manual takeover in the scorecard |
 | Sapma işaretini ters çevir | off | For a data source whose positive offset means "car right" |
 
 ## Run it
@@ -75,12 +76,13 @@ this one first with `docker compose down`.
 ## Tests
 
 ```bash
-npm run test:ci      # 22 unit tests
+npm run test:ci      # 26 unit tests
 npm run e2e          # 2 end-to-end tests against a running Grafana (docker compose up -d first)
 ```
 
-- `src/laneMetrics.test.ts` (17): unit conversion (m → cm, rad / degrees), steering limits, jump detection,
-  lane-loss spans (≥ 0.5 s), masking with `line_count`, scorecard, splitting into autonomous segments.
+- `src/laneMetrics.test.ts` (21): unit conversion (m → cm, rad / degrees), steering limits, jump detection,
+  lane-loss spans (≥ 0.5 s), masking with `line_count`, scorecard, autonomous moments (state and manual
+  takeover), splitting into autonomous segments.
 - `src/components/SimplePanel.test.tsx` (5): developer name, offset and direction, autonomous-only scorecard and
   jump count, click zoom and reset, hover tooltip.
 - `tests/panel.spec.ts` (2): the provisioned dashboard shows the name and the chart; click zoom works in Grafana.
@@ -105,7 +107,7 @@ These are the two open lane problems of the car (measurement jumps and the lane 
 |---|---|
 | Panel ops | Renders real data from a Grafana query (telemetry data source or TestData CSV); 4 panel options; hover tooltip and click-to-zoom (dashboard time range or panel-local); responsive layout; scorecard and jump / lane-loss detection computed in the browser |
 | Datasource usage | Reads the group's telemetry data source in the "AutoTrack – Tüm paneller" dashboard |
-| Test | 22 unit tests and 2 end-to-end tests |
+| Test | 26 unit tests and 2 end-to-end tests |
 | Documentation | This README |
 
 ## Screenshots

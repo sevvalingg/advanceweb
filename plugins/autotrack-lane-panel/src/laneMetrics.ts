@@ -178,6 +178,22 @@ export function splitByActive(samples: Sample[], active: Sample[]): Sample[][] {
   return segments;
 }
 
+/**
+ * Otonom sürüş serisi (1 = otonom, 0 = değil): durum otonomsa (state ya da state_code serisinden gelen 1)
+ * VE sürücü LB ile devralmamışsa (manual ≠ 1). Debug panelindeki AI karşılaştırmasıyla aynı tanım.
+ * Durum verisi yoksa yalnızca manual serisine bakılır; ikisi de yoksa boş seri döner (tüm kayıt sayılır).
+ */
+export function combineActive(stateActive: Sample[], manual: Sample[]): Sample[] {
+  if (!stateActive.length) {
+    return manual.map((m) => ({ t: m.t, v: m.v === null ? null : m.v === 1 ? 0 : 1 }));
+  }
+  if (!manual.length) {
+    return stateActive;
+  }
+  const manualAt = alignLatest(stateActive, manual);
+  return stateActive.map((s, i) => ({ t: s.t, v: s.v === null ? null : s.v === 1 && manualAt[i] !== 1 ? 1 : 0 }));
+}
+
 /** Otonom sürüş durumları (karar düğümünün aracı sürdüğü anlar). */
 export const AUTONOMOUS_STATES = ['DRIVE', 'SLOW_DOWN'];
 /** Data source'un state_code kodlaması: 0 STOP, 1 DRIVE, 2 SLOW_DOWN, 3 MANUAL_OVERRIDE. */

@@ -19,7 +19,8 @@ export const plugin = new PanelPlugin<SimpleOptions>(SimplePanel).setPanelOption
     .addBooleanSwitch({
       path: 'autonomousOnly',
       name: 'Karneyi yalnızca otonom sürüşten hesapla',
-      description: 'Araç DRIVE ya da SLOW_DOWN durumundayken (state / state_code) ölçülen anları sayar',
+      description:
+        'Araç DRIVE ya da SLOW_DOWN durumundayken (state / state_code) ve sürücü devralmamışken (manual ≠ 1) ölçülen anları sayar',
       defaultValue: true,
     })
     .addBooleanSwitch({
