@@ -16,6 +16,8 @@ import { Observable, from, lastValueFrom, map, merge, switchMap, timer } from 'r
 
 import {
   AI_DIAGNOSIS_TOPIC,
+  AI_PIPELINE_DIAGNOSIS_TOPIC,
+  AI_PIPELINE_HEALTH_TOPIC,
   AI_TOPICS,
   DEFAULT_SERVER_URL,
   EVENTS_TOPIC,
@@ -33,6 +35,7 @@ import {
 import { generateSeries } from './mock/telemetry';
 import { HealthAnalysis, HealthState, analyzeSensorHealth } from './ai/sensorHealth';
 import { Series, TelemetryEvent, buildEvents } from './events';
+import { PipelineAnalysis, PipelineState, analyzePipelineHealth } from './ai/pipelineHealth';
 
 const MIN_STEP_MS = 50;
 const AI_REFRESH_MS = 5000;
@@ -48,6 +51,22 @@ const HEALTH_MAPPINGS: ValueMapping[] = [
     },
   },
 ];
+
+const PIPELINE_MAPPINGS: ValueMapping[] = [
+  {
+    type: MappingType.ValueToText,
+    options: {
+      [PipelineState.Healthy]: { text: 'Healthy', color: 'green', index: 0 },
+      [PipelineState.LaneStalled]: { text: 'Lane detector stalled', color: 'orange', index: 1 },
+      [PipelineState.DetectorStalled]: { text: 'Object detector stalled', color: 'orange', index: 2 },
+      [PipelineState.BothStalled]: { text: 'Both detectors stalled', color: 'red', index: 3 },
+    },
+  },
+];
+
+function isPipelineTopic(topic: string): boolean {
+  return topic === AI_PIPELINE_HEALTH_TOPIC || topic === AI_PIPELINE_DIAGNOSIS_TOPIC;
+}
 
 function isAiTopic(topic: string): boolean {
   return AI_TOPICS.some((t) => t.id === topic);
@@ -178,6 +197,9 @@ export class DataSource extends DataSourceApi<MyQuery, MyDataSourceOptions> {
   }
 
   private async aiFrames(target: MyQuery, rangeFrom: number, rangeTo: number): Promise<DataFrame[]> {
+    if (isPipelineTopic(target.topic)) {
+      return [await this.pipelineFrame(target, rangeFrom, rangeTo)];
+    }
     // One point per second is needed, so ask for enough points to avoid any downsampling.
     const maxPoints = Math.ceil((rangeTo - rangeFrom) / 1000) + 10;
     const [lidar, camera] = await Promise.all([
@@ -190,6 +212,35 @@ export class DataSource extends DataSourceApi<MyQuery, MyDataSourceOptions> {
         ? diagnosisFrame(target.refId, analysis)
         : healthFrame(target.refId, analysis),
     ];
+  }
+
+  /** Perception pipeline health of the visible range (CSV runs). Optional topics are used when the run has them. */
+  private async pipelineFrame(target: MyQuery, rangeFrom: number, rangeTo: number): Promise<DataFrame> {
+    const available = new Set((await this.get<ServerTopic[]>('/topics')).map((t) => t.id));
+    if (!available.has('lane_fps') || !available.has('detections_fps')) {
+      throw new Error(
+        'Perception pipeline analysis needs lane_fps and detections_fps, i.e. a telemetry_node CSV run ' +
+          '(for example the 23 November server on port 8081).'
+      );
+    }
+    // One row every 100 ms; ask for all of them so frozen values can be counted.
+    const maxPoints = Math.ceil((rangeTo - rangeFrom) / 100) + 10;
+    const fetch = async (topic: string): Promise<Series | undefined> =>
+      available.has(topic) ? (await this.fetchTelemetry(topic, rangeFrom, rangeTo, maxPoints)).points : undefined;
+    const [laneFps, detectionsFps, lateralError, speed, state, obstacle] = await Promise.all(
+      ['lane_fps', 'detections_fps', 'lateral_error_m', 'speed_out', 'state', 'obstacle_front'].map(fetch)
+    );
+    const analysis = analyzePipelineHealth({
+      laneFps: laneFps ?? [],
+      detectionsFps: detectionsFps ?? [],
+      lateralError,
+      speed,
+      state,
+      obstacle,
+    });
+    return target.topic === AI_PIPELINE_DIAGNOSIS_TOPIC
+      ? pipelineDiagnosisFrame(target.refId, analysis)
+      : pipelineTimelineFrame(target.refId, analysis);
   }
 
   /** Events of the visible range. Only the topics this run has are fetched (JSON runs have no state). */
@@ -329,6 +380,56 @@ export function toFrame(
       isText
         ? { name: label, type: FieldType.string, values: values.map(String), config: { displayName: label } }
         : { name: label, type: FieldType.number, values, config: { unit, displayName: label } },
+    ],
+  });
+}
+
+/** Pipeline state per second, coloured by the value mappings; the diagnosis is attached as a notice. */
+function pipelineTimelineFrame(refId: string, analysis: PipelineAnalysis): DataFrame {
+  return createDataFrame({
+    refId,
+    name: 'Perception pipeline',
+    meta: { notices: [{ severity: analysis.severity, text: analysis.diagnosis }] },
+    fields: [
+      { name: 'Time', type: FieldType.time, values: analysis.states.map((s) => s[0]) },
+      {
+        name: 'Perception pipeline',
+        type: FieldType.number,
+        values: analysis.states.map((s) => s[1]),
+        config: { displayName: 'Perception pipeline', mappings: PIPELINE_MAPPINGS },
+      },
+    ],
+  });
+}
+
+/** One-row summary of the pipeline analysis. */
+function pipelineDiagnosisFrame(refId: string, a: PipelineAnalysis): DataFrame {
+  const round = (value: number | undefined, digits = 2) =>
+    value === undefined || !Number.isFinite(value) ? null : Number(value.toFixed(digits));
+  const field = (name: string, value: number | null, unit?: string) => ({
+    name,
+    type: FieldType.number,
+    values: [value],
+    config: unit ? { unit } : {},
+  });
+  return createDataFrame({
+    refId,
+    name: 'Perception pipeline diagnosis',
+    fields: [
+      { name: 'Diagnosis', type: FieldType.string, values: [a.diagnosis] },
+      field('Stall overlap (lane vs objects)', round(a.overlap), 'percentunit'),
+      field('Stalled seconds', a.stalledSeconds.either, 's'),
+      field('Repeat period', a.period?.lag ?? null, 's'),
+      field('Burst spacing', a.burstSpacing?.lag ?? null, 's'),
+      field('Stall rate moving', round(a.stallRateMoving), 'percentunit'),
+      field('Stall rate standing', round(a.stallRateStanding), 'percentunit'),
+      field('Lane data frozen in stalls', round(a.frozenDuringStalls), 'percentunit'),
+      field('Lane data frozen normally', round(a.frozenNormally), 'percentunit'),
+      field('LiDAR data frozen in stalls', round(a.obstacleFrozenDuringStalls), 'percentunit'),
+      field('LiDAR data frozen normally', round(a.obstacleFrozenNormally), 'percentunit'),
+      field('Moving in DRIVE during stalls', a.blindDriveSeconds, 's'),
+      field('Learned lane FPS threshold', round(a.lane.threshold, 1), 'hertz'),
+      field('Learned detector FPS threshold', round(a.detector.threshold, 1), 'hertz'),
     ],
   });
 }

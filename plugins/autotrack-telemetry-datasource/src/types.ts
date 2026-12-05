@@ -71,7 +71,12 @@ export const EVENT_TOPICS: ServerTopic[] = [
   { id: EVENTS_TOPIC, label: 'Events (state changes, lane lost, detections)', unit: 'none' },
 ];
 
+/** Perception pipeline health (telemetry_node CSV runs: lane_fps, detections_fps). */
+export const AI_PIPELINE_HEALTH_TOPIC = 'ai_pipeline_health';
+export const AI_PIPELINE_DIAGNOSIS_TOPIC = 'ai_pipeline_diagnosis';
 export const AI_TOPICS: ServerTopic[] = [
   { id: AI_HEALTH_TOPIC, label: 'AI: Sensor health timeline', unit: 'none' },
   { id: AI_DIAGNOSIS_TOPIC, label: 'AI: Stall diagnosis', unit: 'none' },
+  { id: AI_PIPELINE_HEALTH_TOPIC, label: 'AI: Perception pipeline timeline (CSV runs)', unit: 'none' },
+  { id: AI_PIPELINE_DIAGNOSIS_TOPIC, label: 'AI: Perception pipeline diagnosis (CSV runs)', unit: 'none' },
 ];

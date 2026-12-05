@@ -391,6 +391,106 @@
           }
         ]
       }
+    },
+    {
+      "id": 9,
+      "type": "state-timeline",
+      "title": "AI: Algılama hattı sağlığı (son 30 dk)",
+      "datasource": {
+        "type": "autotrack-telemetry-datasource",
+        "uid": "autotrack-telemetry-23kasim"
+      },
+      "timeFrom": "30m",
+      "gridPos": {
+        "x": 0,
+        "y": 67,
+        "w": 24,
+        "h": 6
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "autotrack-telemetry-datasource",
+            "uid": "autotrack-telemetry-23kasim"
+          },
+          "topic": "ai_pipeline_health"
+        }
+      ],
+      "options": {
+        "showValue": "never",
+        "mergeValues": true,
+        "rowHeight": 0.8,
+        "legend": {
+          "showLegend": true,
+          "displayMode": "list",
+          "placement": "bottom"
+        }
+      },
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "fillOpacity": 80,
+            "lineWidth": 0
+          }
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 10,
+      "type": "table",
+      "title": "AI: Algılama hattı teşhisi (son 30 dk)",
+      "datasource": {
+        "type": "autotrack-telemetry-datasource",
+        "uid": "autotrack-telemetry-23kasim"
+      },
+      "timeFrom": "30m",
+      "gridPos": {
+        "x": 0,
+        "y": 73,
+        "w": 24,
+        "h": 7
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "autotrack-telemetry-datasource",
+            "uid": "autotrack-telemetry-23kasim"
+          },
+          "topic": "ai_pipeline_diagnosis"
+        }
+      ],
+      "options": {
+        "showHeader": true,
+        "cellHeight": "lg"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "inspect": true,
+            "cellOptions": {
+              "type": "auto",
+              "wrapText": true
+            }
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Diagnosis"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 700
+              }
+            ]
+          }
+        ]
+      }
     }
   ]
 }

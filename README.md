@@ -207,6 +207,34 @@ found with the strict "zero messages" definition; the conclusion is the same.
 The diagnosis points the vehicle team to concrete experiments (record without the camera, connect the
 LiDAR directly to the Jetson, monitor `tegrastats`), listed in the report.
 
+## AI section, part 2: perception pipeline health on real track data
+
+The sensor-health analysis needs the LiDAR scan rate, which the track-day CSV runs do not have. They do have
+the output rates of the two camera consumers, the lane detector and the object detector. Their mean is about
+12 FPS, below the 15 FPS target (NFR-02), while the median is 14. We studied why on the full 23 November run;
+the study is in [`docs/perception-stall-analysis.md`](docs/perception-stall-analysis.md) and can be reproduced
+with `mock-server/tools/perception_stall_analysis.py`.
+
+**Findings on the 23 November track day (1526 s)**
+
+- Both detectors stall in the same seconds (Jaccard overlap 0.93, 263 shared stalled seconds).
+- The stalls have a **30-second rhythm**: bursts of two or three stalls 3 s apart, repeating about every 30 s
+  for the whole 25 minutes (autocorrelation peaks at 3 s and 30 s).
+- They are as frequent when the car stands (21 % of seconds) as when it moves (17 %).
+- In the same seconds the LiDAR obstacle distance freezes too (94 % of samples vs 67 %): the stall is
+  **system-wide**, the same picture as the 20 October study, now with a clear rhythm that points to a periodic
+  task on the Jetson.
+- The car was moving in `DRIVE` during 102 stalled seconds. If the stall happens on the car and not only in the
+  recording, it steered on stale lane data then; the report lists how to check this and suggests a staleness
+  check in the decision node.
+
+**What the plugin does** ([`src/ai/pipelineHealth.ts`](plugins/autotrack-telemetry-datasource/src/ai/pipelineHealth.ts)),
+client side, on the data of the panel's time range: learns each detector's stall threshold with the same 1-D
+k-means, labels every second, measures the overlap, finds the repeat period and burst spacing by
+autocorrelation, compares moving and standing seconds, measures frozen lane and LiDAR data, and writes the
+diagnosis. Topics **AI: Perception pipeline timeline** and **AI: Perception pipeline diagnosis**, shown on the
+**AutoTrack – Tüm paneller** dashboard.
+
 ## Tests
 
 ```bash
@@ -214,10 +242,12 @@ cd plugins/autotrack-telemetry-datasource
 npm run test:ci
 ```
 
-15 unit tests (Jest):
+23 unit tests (Jest):
 
 - AI module (7): k-means separation, no invented stall cluster on healthy data, empty input, system-level
   diagnosis, healthy run, lag detection (LiDAR stalls 1 s before the camera) and independent stalls.
+- Perception pipeline AI (8): autocorrelation and period search, shared stalls with their rhythm, healthy run,
+  separate stalls, frozen lane data while driving, system-wide vs camera-only, moving vs standing.
 - Events (8): state changes with reasons, lane-loss regions and flicker filtering, space-separated detections,
   one event per sighting, merging and missing topics.
 
@@ -263,7 +293,8 @@ units and sign conventions are in `mock-server/data/23kasim/README.md`.
 Extra topics from CSV runs: `speed_out`, `lateral_error_m` (+ = lane centre right), `heading_error_rad`,
 `line_count`, `lane_lost`, `state_code` (0 STOP, 1 DRIVE, 2 SLOW_DOWN, 3 MANUAL_OVERRIDE),
 `state`, `reasons` and `detections` (text), `detection_count`, `lane_fps`, `detections_fps`, `detection_latency_ms`, `odom_speed_mps`.
-CSV runs have no `lidar_hz`, so the AI sensor-health topics need a JSON run from `bag_to_json.py`.
+CSV runs have no `lidar_hz`, so the AI sensor-health topics need a JSON run from `bag_to_json.py`; the
+perception pipeline AI topics are made for CSV runs.
 
 ```bash
 cd mock-server
@@ -275,12 +306,12 @@ deno test --allow-read telemetry_csv_test.ts      # 11 tests
 
 ```
 advanceweb/
-├── docs/                                  screenshots and the sensor stall study
+├── docs/                                  screenshots and the two stall studies
 ├── mock-server/
 │   ├── server.ts                          Deno replay server (REST + WebSocket)
 │   ├── telemetry_csv.ts                   telemetry_node CSV loader (+ telemetry_csv_test.ts)
 │   ├── data/                              converted runs (JSON) and 23kasim/ telemetry CSVs
-│   └── tools/                             bag_to_json.py, stall_analysis.py
+│   └── tools/                             bag_to_json.py, stall_analysis.py, perception_stall_analysis.py
 └── plugins/
     ├── autotrack-lane-panel/              lane panel (Şevval), see its README
     ├── autotrack-debug-panel/             debug panel (Meryem Betül), see its README
@@ -288,6 +319,7 @@ advanceweb/
         ├── src/
         │   ├── datasource.ts              queries, streaming, AI frames, error handling
         │   ├── ai/sensorHealth.ts         AI analysis (+ unit tests)
+        │   ├── ai/pipelineHealth.ts       AI analysis for CSV runs (+ unit tests)
         │   ├── events.ts                  events for annotations (+ unit tests)
         │   ├── mock/telemetry.ts          synthetic signals for mock mode
         │   └── components/                ConfigEditor, QueryEditor
@@ -310,14 +342,14 @@ advanceweb/
 | Datasource ops | REST data source, topic discovery, time-series conversion, real `telemetry_node` CSV runs, text fields (`state`, `reasons`, `detections`), events as Grafana annotations, error handling (unreachable server, unknown topic, dropped stream) |
 | Datasource usage | Two provisioned dashboards built on the data source, including annotations and an events table |
 | WebSocket | Live streaming from `/stream`, live dashboard (`liveNow`) |
-| AI | Client-side sensor health analysis: k-means thresholds, joint health timeline, overlap/lag diagnosis, backed by a reproducible study |
+| AI | Two client-side analyses, each backed by a reproducible study: sensor health (k-means thresholds, joint health timeline, overlap/lag diagnosis, 20 Oct) and perception pipeline health on real track data (k-means thresholds, overlap, 30-second rhythm found by autocorrelation, system-wide vs camera-only check, frozen-data check, 23 Nov) |
 | Panel ops (lane panel, Şevval) | Real data from a Grafana query (data source or TestData CSV), 4 options, hover tooltip and click-to-zoom on the dashboard time range, responsive layout, jump / lane-loss detection and drive scorecard in the browser; details in [its README](plugins/autotrack-lane-panel/README.md#bonus-claims-şevval-boyraz) |
 | Panel (debug panel, Meryem Betül) | See [its README](plugins/autotrack-debug-panel/README.md) |
-| Test | Data source: 15 unit tests + 5 end-to-end tests · mock server: 11 tests · lane panel: 22 unit + 2 end-to-end tests · debug panel: see its README |
+| Test | Data source: 23 unit tests + 5 end-to-end tests · mock server: 11 tests · lane panel: 22 unit + 2 end-to-end tests · debug panel: see its README |
 | GitHub | Public repository |
-| Documentation | This README, one README per plugin, `docs/data-format.md` and `docs/sensor-stall-analysis.md` |
+| Documentation | This README, one README per plugin, `docs/data-format.md`, `docs/sensor-stall-analysis.md` and `docs/perception-stall-analysis.md` |
 | YouTube | Demo video: *link will be added* |
-| Very big bonus | Real data from our own autonomous vehicle; the analysis found the likely root cause of a real hardware issue |
+| Very big bonus | Real data from our own autonomous vehicle; the analyses found the likely root cause of a real hardware issue (system-level sensor stalls) and its 30-second rhythm on the track day, with concrete next steps for the vehicle team |
 
 ## Demo video
 
