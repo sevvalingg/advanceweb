@@ -117,7 +117,7 @@ folder), but only one Grafana can use port 3000 at a time: stop the other one wi
 
 | Parameter | Description |
 |---|---|
-| Topic | Signal to query. In server mode the list is loaded from the server's `/topics` endpoint, plus the two AI topics |
+| Topic | Signal to query. In server mode the list is loaded from the server's `/topics` endpoint, plus the events topic and the two AI topics |
 | Live | Server mode: stream new points over WebSocket instead of polling |
 | Interval (ms) | Mock mode: sampling interval |
 
@@ -133,6 +133,28 @@ folder), but only one Grafana can use port 3000 at a time: stop the other one wi
 | Camera frames per second | FPS | NFR-02 (15 FPS or more) |
 | AI: Sensor health timeline | state | AI section |
 | AI: Stall diagnosis | table | AI section |
+| Events | table / annotations | See [Events and annotations](#events-and-annotations) |
+
+**Text topics (CSV runs).** `state`, `reasons` and `detections` are also sent as text, exactly as
+`telemetry_node` wrote them (e.g. `STOP`, `dur levhasi`, `sign_stop:0.95 light_red:0.80`; several detections
+in one cell are separated by a space). The data source turns them into string fields with the same names, so
+a panel such as the debug panel can read the decision node's state and reasons through the data source.
+
+### Events and annotations
+
+The data source supports Grafana annotations (`"annotations": true` in `plugin.json`). The **Events** topic
+is built in the browser ([`src/events.ts`](plugins/autotrack-telemetry-datasource/src/events.ts)) from the
+text topics and `lane_lost`:
+
+| Event | When | Shown as |
+|---|---|---|
+| State change | The decision node changes state; the text gives the reason written on the car (`DRIVE → STOP: dur levhasi`) | Point marker |
+| Lane lost | No lane line seen for at least 0.3 s (shorter losses are detector flicker) | Region |
+| Detection | An object class appears that was not seen in the last 2 s | Point marker |
+
+The **AutoTrack – Tüm paneller** dashboard uses it as an annotation query, so every time series panel shows
+the markers, and lists the same events in an **Olaylar** table. On the 23 November stop-sign clip it marks,
+for example, the stop at the sign and the slow-down followed by a stop when an obstacle comes close.
 
 **Error handling.** "Save & test" calls `/health`. If the server cannot be reached the plugin shows
 *"Cannot reach the AutoTrack server at … Is the mock server running?"*; unknown topics return the server's
@@ -192,8 +214,14 @@ cd plugins/autotrack-telemetry-datasource
 npm run test:ci
 ```
 
-7 unit tests for the AI module: k-means separation, no invented stall cluster on healthy data, empty input,
-system-level diagnosis, healthy run, lag detection (LiDAR stalls 1 s before the camera) and independent stalls.
+15 unit tests (Jest):
+
+- AI module (7): k-means separation, no invented stall cluster on healthy data, empty input, system-level
+  diagnosis, healthy run, lag detection (LiDAR stalls 1 s before the camera) and independent stalls.
+- Events (8): state changes with reasons, lane-loss regions and flicker filtering, space-separated detections,
+  one event per sighting, merging and missing topics.
+
+Mock server (Deno, 11 tests): `cd mock-server && deno test --allow-read telemetry_csv_test.ts`.
 
 ## Working with new recordings
 
@@ -219,13 +247,13 @@ units and sign conventions are in `mock-server/data/23kasim/README.md`.
 
 Extra topics from CSV runs: `speed_out`, `lateral_error_m` (+ = lane centre right), `heading_error_rad`,
 `line_count`, `lane_lost`, `state_code` (0 STOP, 1 DRIVE, 2 SLOW_DOWN, 3 MANUAL_OVERRIDE),
-`detection_count`, `lane_fps`, `detections_fps`, `detection_latency_ms`, `odom_speed_mps`.
+`state`, `reasons` and `detections` (text), `detection_count`, `lane_fps`, `detections_fps`, `detection_latency_ms`, `odom_speed_mps`.
 CSV runs have no `lidar_hz`, so the AI sensor-health topics need a JSON run from `bag_to_json.py`.
 
 ```bash
 cd mock-server
 DATA_FILE=./data/23kasim/02_viraj_serit_kaybi.csv deno run --allow-net --allow-read --allow-env server.ts
-deno test --allow-read telemetry_csv_test.ts      # 9 tests
+deno test --allow-read telemetry_csv_test.ts      # 11 tests
 ```
 
 ## Repository layout
@@ -245,6 +273,7 @@ advanceweb/
         ├── src/
         │   ├── datasource.ts              queries, streaming, AI frames, error handling
         │   ├── ai/sensorHealth.ts         AI analysis (+ unit tests)
+        │   ├── events.ts                  events for annotations (+ unit tests)
         │   ├── mock/telemetry.ts          synthetic signals for mock mode
         │   └── components/                ConfigEditor, QueryEditor
         ├── provisioning/                  data sources and dashboards (incl. "AutoTrack – Tüm paneller")
@@ -264,14 +293,14 @@ advanceweb/
 
 | Category (from the assignment) | What we did |
 |---|---|
-| Datasource add | New data source plugin |
-| Datasource ops | REST data source, topic discovery, time-series conversion, error handling (unreachable server, unknown topic, dropped stream) |
-| Datasource usage | Provisioned dashboard built on the data source |
+| Datasource add | New data source plugin (Meryem Esma Eröz) |
+| Datasource ops | REST data source, topic discovery, time-series conversion, real `telemetry_node` CSV runs, text fields (`state`, `reasons`, `detections`), events as Grafana annotations, error handling (unreachable server, unknown topic, dropped stream) |
+| Datasource usage | Two provisioned dashboards built on the data source, including annotations and an events table |
 | WebSocket | Live streaming from `/stream`, live dashboard (`liveNow`) |
 | AI | Client-side sensor health analysis: k-means thresholds, joint health timeline, overlap/lag diagnosis, backed by a reproducible study |
 | Panel ops (lane panel, Şevval) | Real data from a Grafana query (data source or TestData CSV), 4 options, hover tooltip and click-to-zoom on the dashboard time range, responsive layout, jump / lane-loss detection and drive scorecard in the browser; details in [its README](plugins/autotrack-lane-panel/README.md#bonus-claims-şevval-boyraz) |
 | Panel (debug panel, Meryem Betül) | See [its README](plugins/autotrack-debug-panel/README.md) |
-| Test | Data source: 7 unit tests · mock server: 9 tests · lane panel: 22 unit + 2 end-to-end tests · debug panel: see its README |
+| Test | Data source: 15 unit tests · mock server: 11 tests · lane panel: 22 unit + 2 end-to-end tests · debug panel: see its README |
 | GitHub | Public repository |
 | Documentation | This README, one README per plugin, `docs/data-format.md` and `docs/sensor-stall-analysis.md` |
 | YouTube | Demo video: *link will be added* |
