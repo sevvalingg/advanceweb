@@ -59,7 +59,7 @@
         "x": 0,
         "y": 1,
         "w": 24,
-        "h": 17
+        "h": 24
       },
       "datasource": {
         "type": "autotrack-telemetry-datasource",
@@ -134,7 +134,7 @@
       "title": "Meryem Betül Abdulrahman · Debug panel (23 Kasım klibi, TestData CSV)",
       "gridPos": {
         "x": 0,
-        "y": 18,
+        "y": 25,
         "w": 24,
         "h": 1
       },
@@ -147,7 +147,7 @@
       "title": "Karar düğümü ve algılama",
       "gridPos": {
         "x": 0,
-        "y": 19,
+        "y": 26,
         "w": 24,
         "h": 16
       },
@@ -174,7 +174,7 @@
       "title": "Meryem Esma Eröz · Telemetry data source (Grafana'nın hazır panelleriyle)",
       "gridPos": {
         "x": 0,
-        "y": 35,
+        "y": 42,
         "w": 24,
         "h": 1
       },
@@ -187,7 +187,7 @@
       "title": "Hız (sınırlayıcıdan sonra)",
       "gridPos": {
         "x": 0,
-        "y": 36,
+        "y": 43,
         "w": 12,
         "h": 8
       },
@@ -220,7 +220,7 @@
       "title": "Direksiyon komutu",
       "gridPos": {
         "x": 12,
-        "y": 36,
+        "y": 43,
         "w": 12,
         "h": 8
       },
@@ -253,7 +253,7 @@
       "title": "Yanal hata (+ = şerit ortası sağda)",
       "gridPos": {
         "x": 0,
-        "y": 44,
+        "y": 51,
         "w": 12,
         "h": 8
       },
@@ -286,7 +286,7 @@
       "title": "Görülen şerit çizgisi",
       "gridPos": {
         "x": 12,
-        "y": 44,
+        "y": 51,
         "w": 12,
         "h": 8
       },
@@ -317,7 +317,7 @@
       "title": "Durum (0 STOP, 1 DRIVE, 2 SLOW_DOWN, 3 MANUAL)",
       "gridPos": {
         "x": 0,
-        "y": 52,
+        "y": 59,
         "w": 24,
         "h": 6
       },
@@ -352,7 +352,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 58,
+        "y": 65,
         "w": 24,
         "h": 9
       },
@@ -404,7 +404,7 @@
       "timeFrom": "30m",
       "gridPos": {
         "x": 0,
-        "y": 67,
+        "y": 74,
         "w": 24,
         "h": 6
       },
@@ -449,7 +449,7 @@
       "timeFrom": "30m",
       "gridPos": {
         "x": 0,
-        "y": 73,
+        "y": 80,
         "w": 24,
         "h": 7
       },
@@ -504,7 +504,7 @@
       "timeFrom": "5m",
       "gridPos": {
         "x": 0,
-        "y": 80,
+        "y": 87,
         "w": 24,
         "h": 12
       },
