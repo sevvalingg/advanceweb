@@ -119,7 +119,7 @@ folder), but only one Grafana can use port 3000 at a time: stop the other one wi
 
 | Parameter | Description |
 |---|---|
-| Topic | Signal to query. In server mode the list is loaded from the server's `/topics` endpoint, plus the events topic and the two AI topics |
+| Topic | Signal to query. In server mode the list is loaded from the server's `/topics` endpoint, plus the events topic and the AI topics |
 | Live | Server mode: stream new points over WebSocket instead of polling |
 | Interval (ms) | Mock mode: sampling interval |
 
@@ -236,6 +236,29 @@ k-means, labels every second, measures the overlap, finds the repeat period and 
 autocorrelation, compares moving and standing seconds, measures frozen lane and LiDAR data, and writes the
 diagnosis. Topics **AI: Perception pipeline timeline** and **AI: Perception pipeline diagnosis**, shown on the
 **AutoTrack – Tüm paneller** dashboard.
+
+### Relationship between the two AI analyses
+
+We compared the autoencoder events of the debug panel
+([plugins/autotrack-debug-panel](plugins/autotrack-debug-panel/README.md)) with the perception
+stalls of [perception-stall-analysis.md](docs/perception-stall-analysis.md) on the 23 November
+run (282 stalled seconds, 165 episodes). Our hypothesis was that some steering jumps found only
+by the autoencoder are the decision node catching up when a stall ends. The data does not
+support this: autoencoder events fall within 2 s after a stall ends no more often than chance
+(14 % vs 14 %), and the two autoencoder-only jumps (t ≈ 107 s and 169 s) are neither during nor
+right after a stall; the lane error is not frozen there (0 % and 11 % of the window).
+
+The comparison showed something else: **no autoencoder event falls inside a stall (0 % vs 17 %
+by chance)**. When the perception pipeline freezes, the signals stay constant, and a constant
+window looks like calm, normal driving to the autoencoder. So the two analyses cover each
+other's blind spot: the autoencoder finds sudden, unusual behaviour; the stall analysis finds
+frozen data.
+
+| | during a stall | ≤ 2 s after a stall ends | other |
+|---|---|---|---|
+| all autonomous windows (chance) | 17 % | 14 % | 69 % |
+| autoencoder event peaks | 0 % | 14 % | 86 % |
+| rule-based lane events | 6 % | 18 % | 76 % |
 
 ## Tests
 
