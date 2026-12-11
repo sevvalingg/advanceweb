@@ -369,10 +369,10 @@ advanceweb/
 | Datasource usage | Two provisioned dashboards built on the data source, including annotations and an events table |
 | WebSocket | Live streaming from `/stream`, live dashboard (`liveNow`) |
 | AI | Two client-side analyses, each backed by a reproducible study: sensor health (k-means thresholds, joint health timeline, overlap/lag diagnosis, 20 Oct) and perception pipeline health on real track data (k-means thresholds, overlap, 30-second rhythm found by autocorrelation, system-wide vs camera-only check, frozen-data check, 23 Nov) |
-| Panel ops (lane panel, Şevval) | Real data from a Grafana query (data source or TestData CSV), 4 options, hover tooltip and click-to-zoom on the dashboard time range, responsive layout, jump / lane-loss detection and drive scorecard in the browser; details in [its README](plugins/autotrack-lane-panel/README.md#bonus-claims-şevval-boyraz) |
+| Panel ops (lane panel, Şevval) | Real data from a Grafana query (data source or TestData CSV) and the dashboard's annotations as event marks, 4 options, hover tooltip, click-to-zoom on the dashboard time range and copy-scorecard-to-clipboard, responsive layout; computed in the browser: jump / lane-loss detection, autonomous-only drive scorecard (driver takeover excluded), steering response (lag and correlation), scorecard by lane-line count (0/1/2) and a sparse-data guard; details in [its README](plugins/autotrack-lane-panel/README.md#bonus-claims-şevval-boyraz) |
 | Additional panel (run summary, Meryem Esma) | Clickable run summary built on the data source's Events topic: tiles, event timeline, stop reasons and detections, 5 options, click-to-zoom, responsive; details in [its README](plugins/autotrack-summary-panel/README.md#bonus-claims-meryem-esma-eröz) |
 | Panel (debug panel, Meryem Betül) | See [its README](plugins/autotrack-debug-panel/README.md) |
-| Test | Data source: 23 unit tests + 5 end-to-end tests · mock server: 11 tests · lane panel: 22 unit + 2 end-to-end tests · summary panel: 12 unit tests · debug panel: see its README |
+| Test | Data source: 23 unit tests + 5 end-to-end tests · mock server: 11 tests · lane panel: 35 unit + 2 end-to-end tests · summary panel: 12 unit tests · debug panel: see its README |
 | GitHub | Public repository |
 | Documentation | This README, one README per plugin, `docs/data-format.md`, `docs/sensor-stall-analysis.md` and `docs/perception-stall-analysis.md` |
 | YouTube | Demo video: *link will be added* |
