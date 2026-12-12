@@ -31,6 +31,18 @@ README documents the data source plugin and the shared infrastructure (mock serv
 
 ![AI panels](docs/dashboard-ai.png)
 
+**Events from the data source as annotations on every chart (23 November track day, live)**
+
+![Events as annotations](docs/datasource-events.png)
+
+**AI on real track data: perception pipeline timeline and diagnosis (30-second stall rhythm)**
+
+![Perception pipeline AI](docs/datasource-ai-pipeline.png)
+
+**Run summary panel (additional panel): stops, their reasons, lane losses, detections, click to zoom**
+
+![Run summary panel](docs/summary-panel.png)
+
 **Data source settings with the developer's name, and error handling when the server is down**
 
 | Connected | Server unreachable |
