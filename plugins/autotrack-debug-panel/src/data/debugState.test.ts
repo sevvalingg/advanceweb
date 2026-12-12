@@ -1,6 +1,7 @@
 import { FieldType, createDataFrame } from '@grafana/data';
 import {
   buildDebugState,
+  formatDuration,
   formatTime,
   parseDetections,
   parseReasons,
@@ -161,6 +162,14 @@ describe('formatTime', () => {
   it('shows run time as mm:ss.s', () => {
     expect(formatTime(0)).toBe('00:00.0');
     expect(formatTime(745300)).toBe('12:25.3');
+  });
+});
+
+describe('formatDuration', () => {
+  it('rounds to whole seconds before splitting minutes', () => {
+    expect(formatDuration(1100)).toBe('1.1 s');
+    expect(formatDuration(119600)).toBe('2 min 0 s');
+    expect(formatDuration(75400)).toBe('1 min 15 s');
   });
 });
 

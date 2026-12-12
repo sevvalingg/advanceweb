@@ -92,6 +92,18 @@ export function readByNames(series: DataFrame[], names: readonly string[]): Arra
   return undefined;
 }
 
+/** The Grafana unit of the first field matching one of `names` (e.g. `degree` from the telemetry data source). */
+export function unitByNames(series: DataFrame[], names: readonly string[]): string | undefined {
+  for (const frame of series) {
+    const time = timeAxis(frame);
+    const field = frame.fields.find((f) => f !== time?.field && matches(f, frame, names));
+    if (field && time) {
+      return field.config?.unit;
+    }
+  }
+  return undefined;
+}
+
 export function readNumbers(series: DataFrame[], column: ColumnId): Array<Sample<number>> | undefined {
   return readColumn(series, column)?.map(({ t, v }) => ({ t, v: typeof v === 'number' ? v : toNumber(v) }));
 }

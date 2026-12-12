@@ -176,7 +176,10 @@ export function formatTime(t: number): string {
 }
 
 export function formatDuration(ms: number): string {
-  return ms < 60000
-    ? `${(ms / 1000).toFixed(1)} s`
-    : `${Math.floor(ms / 60000)} min ${Math.round((ms % 60000) / 1000)} s`;
+  if (ms < 60000) {
+    return `${(ms / 1000).toFixed(1)} s`;
+  }
+  // Round to whole seconds first, so 119.6 s is "2 min 0 s" and not "1 min 60 s".
+  const seconds = Math.round(ms / 1000);
+  return `${Math.floor(seconds / 60)} min ${seconds % 60} s`;
 }

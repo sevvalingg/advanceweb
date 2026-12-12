@@ -69,6 +69,27 @@ describe('buildAiInput', () => {
     expect(rows.map((r) => r.autonomous)).toEqual([true, false]);
   });
 
+  it('converts steering by the field unit, also when a straight stretch stays below 1 degree', () => {
+    const times = [1700000000000, 1700000000100];
+    const topic = (label: string, values: number[], unit?: string) =>
+      createDataFrame({
+        name: label,
+        fields: [
+          { name: 'Time', type: FieldType.time, values: times },
+          { name: label, type: FieldType.number, values, config: unit ? { unit } : {} },
+        ],
+      });
+    const { rows } = buildAiInput([
+      topic('Lateral error (+ = lane centre right)', [0.05, 0.06]),
+      topic('Steering command', [0.5, -0.8], 'degree'),
+      topic('Heading error', [0, 0.1]),
+      topic('Lane lines seen', [2, 2]),
+      topic('Speed after limiter', [0.3, 0.3]),
+    ]);
+    expect(rows[0].steering).toBeCloseTo((0.5 * Math.PI) / 180);
+    expect(rows[1].steering).toBeCloseTo((-0.8 * Math.PI) / 180);
+  });
+
   it('lists the signals it needs that are missing', () => {
     const frame = createDataFrame({
       fields: [

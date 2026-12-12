@@ -1,5 +1,5 @@
 import { DataFrame } from '@grafana/data';
-import { Sample, readByNames } from '../data/readFrames';
+import { Sample, readByNames, unitByNames } from '../data/readFrames';
 import { AiRow } from './core';
 
 function readNumbers(series: DataFrame[], names: readonly string[]): Array<Sample<number>> | undefined {
@@ -48,10 +48,14 @@ function byTime<T>(samples: Array<Sample<T>> | undefined): Map<number, T | null>
   return new Map((samples ?? []).map((s) => [key(s.t), s.v]));
 }
 
-/** Steering arrives in rad from a CSV and in degrees from the data source; |values| above 1 mean degrees. */
-function toRad(samples: Array<Sample<number>>): Array<Sample<number>> {
+/**
+ * Steering arrives in rad from a CSV and in degrees from the data source. The field's unit decides; without
+ * one, |values| above 1 mean degrees (a short straight stretch in degrees could otherwise pass as radians).
+ */
+function toRad(samples: Array<Sample<number>>, unit: string | undefined): Array<Sample<number>> {
   const maxAbs = samples.reduce((m, s) => (s.v === null ? m : Math.max(m, Math.abs(s.v))), 0);
-  const factor = maxAbs > 1 ? Math.PI / 180 : 1;
+  const degrees = unit === 'degree' || (unit !== 'radian' && maxAbs > 1);
+  const factor = degrees ? Math.PI / 180 : 1;
   return samples.map((s) => ({ t: s.t, v: s.v === null ? null : s.v * factor }));
 }
 
@@ -80,7 +84,7 @@ export function buildAiInput(series: DataFrame[]): AiInput {
   }
 
   const maps = {
-    steering: byTime(steering ? toRad(steering) : undefined),
+    steering: byTime(steering ? toRad(steering, unitByNames(series, AI_SIGNALS.steering)) : undefined),
     heading: byTime(heading),
     lineCount: byTime(lineCount),
     speed: byTime(speed),
