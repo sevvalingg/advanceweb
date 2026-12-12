@@ -391,9 +391,11 @@ advanceweb/
 | Test | Data source: 23 unit tests + 5 end-to-end tests · mock server: 11 tests · lane panel: 35 unit + 2 end-to-end tests · summary panel: 12 unit tests · debug panel: 44 unit + 4 end-to-end tests (one loads TensorFlow.js in Grafana) |
 | GitHub | Public repository |
 | Documentation | This README, one README per plugin, `docs/data-format.md`, `docs/sensor-stall-analysis.md` and `docs/perception-stall-analysis.md` |
-| YouTube | Demo video: *link will be added* |
+| YouTube | Demo video: [https://youtu.be/10tni7-pGD8](https://youtu.be/10tni7-pGD8) |
 | Very big bonus | Real data from our own autonomous vehicle; the analyses found the likely root cause of a real hardware issue (system-level sensor stalls) and its 30-second rhythm on the track day, with concrete next steps for the vehicle team; the debug panel showed that the detector runs at about 12 FPS, below the 15 FPS target |
 
 ## Demo video
 
-*Link will be added.*
+[![AutoTrack Grafana plugins demo](https://img.youtube.com/vi/10tni7-pGD8/hqdefault.jpg)](https://youtu.be/10tni7-pGD8)
+
+Watch on YouTube: https://youtu.be/10tni7-pGD8
