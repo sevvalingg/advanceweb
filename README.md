@@ -37,6 +37,10 @@ README documents the data source plugin and the shared infrastructure (mock serv
 |---|---|
 | ![Connected](docs/datasource-connected.png) | ![Error](docs/datasource-error.png) |
 
+**Debug panel (Meryem Betül Abdulrahman): decision node state, detection rate and latency, AI anomalies**
+
+![Debug panel](docs/debug-panel.png)
+
 ## Architecture
 
 ```mermaid
@@ -84,7 +88,7 @@ provisioned automatically. Stop everything with `docker compose down`.
 
 The data source's Grafana also loads the panel plugins (lane, debug and the run summary) and provisions an **AutoTrack – Tüm paneller**
 dashboard: the lane panel and Grafana's own panels read the real 23 November track day live from the data
-source (a second mock server on port 8081 replays it), and the debug panel shows a clip of the same day.
+source (a second mock server on port 8081 replays it), and the debug panel reads the same run from the data source (the last 2 minutes; press Refresh to update).
 
 ```bash
 cd advanceweb/plugins
@@ -372,7 +376,7 @@ advanceweb/
 | Panel ops (lane panel, Şevval) | Real data from a Grafana query (data source or TestData CSV) and the dashboard's annotations as event marks, 4 options, hover tooltip, click-to-zoom on the dashboard time range and copy-scorecard-to-clipboard, responsive layout; computed in the browser: jump / lane-loss detection, autonomous-only drive scorecard (driver takeover excluded), steering response (lag and correlation), scorecard by lane-line count (0/1/2) and a sparse-data guard; details in [its README](plugins/autotrack-lane-panel/README.md#bonus-claims-şevval-boyraz) |
 | Additional panel (run summary, Meryem Esma) | Clickable run summary built on the data source's Events topic: tiles, event timeline, stop reasons and detections, 5 options, click-to-zoom, responsive; details in [its README](plugins/autotrack-summary-panel/README.md#bonus-claims-meryem-esma-eröz) |
 | Panel ops (debug panel, Meryem Betül) | Real data from a Grafana query (data source or TestData CSV, columns read by name): decision node state with its reason and a state-change timeline, detection rate against the 15 FPS target (NFR-02) and latency, the most confident detection per frame, alerts and course tasks; 5 options (FPS target, latency warning, show timeline / alerts / AI), hover tooltips on the timeline, retrain and model buttons, responsive layout; details in [its README](plugins/autotrack-debug-panel/README.md#bonus-claims-meryem-betül-abdulrahman) |
-| Test | Data source: 23 unit tests + 5 end-to-end tests · mock server: 11 tests · lane panel: 35 unit + 2 end-to-end tests · summary panel: 12 unit tests · debug panel: 42 unit + 4 end-to-end tests (one loads TensorFlow.js in Grafana) |
+| Test | Data source: 23 unit tests + 5 end-to-end tests · mock server: 11 tests · lane panel: 35 unit + 2 end-to-end tests · summary panel: 12 unit tests · debug panel: 43 unit + 4 end-to-end tests (one loads TensorFlow.js in Grafana) |
 | GitHub | Public repository |
 | Documentation | This README, one README per plugin, `docs/data-format.md`, `docs/sensor-stall-analysis.md` and `docs/perception-stall-analysis.md` |
 | YouTube | Demo video: *link will be added* |

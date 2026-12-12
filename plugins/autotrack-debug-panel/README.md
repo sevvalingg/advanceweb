@@ -10,10 +10,10 @@ The panel reads its values **by column name**, using the columns that AutoTrack'
 on the car (see [`docs/data-format.md`](../../docs/data-format.md)). A run recorded on the track can be shown
 without converting it, and the panel does not depend on one data source:
 
-- with the AutoTrack telemetry data source, once it serves these columns;
+- with the AutoTrack telemetry data source (13 topics, one query each; the repository's **AutoTrack – Tüm paneller** dashboard does this);
 - with Grafana's built-in **TestData** data source and a recorded CSV pasted into a "CSV content" query.
 
-The provisioned dashboard uses the second way with three real clips from the 23 November track day.
+This plugin's own provisioned dashboard uses the second way with real clips from the 23 November track day.
 
 ## What it shows
 
@@ -136,7 +136,7 @@ was not recorded) and the decision node does not write course tasks, so those pa
 ## Tests
 
 ```bash
-npm run test:ci      # 42 unit tests: columns, reasons, detections, states, alerts, real clips, rendering, and the AI part
+npm run test:ci      # 43 unit tests: columns, reasons, detections, states, alerts, real clips, rendering, and the AI part
                      # (features, rules, events, model save/load and training, the pretrained model on unseen clips)
 node --experimental-strip-types scripts/train-ai.ts   # retrain src/ai/pretrained.json and print the results table (Node 22.6+)
 npm run e2e          # end-to-end tests with Grafana running (docker compose up)
@@ -155,6 +155,6 @@ Two changes to the scaffold's test setup, both outside `.config/`:
 | -------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Panel ops      | One panel for the car's software: decision node state with its reason and a timeline of state changes, detection rate against NFR-02 (15 FPS) and latency, the most confident of several detections per frame, alerts frame, course tasks when available. Reads columns by name, so it works with a recorded `telemetry_node` CSV through TestData **and** with the telemetry data source (its text fields and readable labels). Says which column is missing instead of showing an empty value as real. 5 panel options.                                                                                       |
 | AI             | TF.js autoencoder **running in the browser**: 1 s windows of six driving signals, ensemble of 5 models pretrained on part of the 23 November track day, "Retrain in browser" with live epoch progress, TensorFlow.js loaded only when the AI part is shown. Compared with the lane panel's rule-based detection on **held-out data**: 66 / 103 rule events found, 15 / 17 of its events confirmed by a rule, and steering spikes that the rules cannot see. Limits written down (see [AI](#ai-anomaly-detection-with-a-tfjs-autoencoder)). Training and evaluation are reproducible with `scripts/train-ai.ts`. |
-| Test           | 42 unit tests (columns, data source frames, reasons, detections, states, alerts, the AI features, rules, events, model save/load and training, the pretrained model on unseen clips and on the held-out part of the run) and 4 end-to-end tests, including one that loads TensorFlow.js in Grafana.                                                                                                                                                                                                                                                                                                             |
+| Test           | 43 unit tests (columns, data source frames, reasons, detections, states, alerts, the AI features, rules, events, model save/load and training, the pretrained model on unseen clips and on the held-out part of the run) and 4 end-to-end tests, including one that loads TensorFlow.js in Grafana.                                                                                                                                                                                                                                                                                                             |
 | Documentation  | This README and [`docs/data-format.md`](../../docs/data-format.md), the shared CSV format the three plugins agreed on.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
 | Very big bonus | Runs on real data from our own autonomous vehicle (23 November track day). It showed that the detector runs at about 12 FPS, below the 15 FPS target, and that the steering command sometimes jumps to its limit in one frame while the lane error does not change.                                                                                                                                                                                                                                                                                                                                             |
