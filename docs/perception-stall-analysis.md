@@ -65,25 +65,56 @@ A steady 30-second rhythm points to a periodic task on the Jetson: for example a
 flushes or splits files, a status or diagnostics poller, or thermal or power management. The driving,
 the track and a single sensor driver are unlikely.
 
-## 5. Limits
+## 5. Second day: 20 October
+
+To check whether the findings belong to one day or to the car, we ran the same method on an independent
+recording from another day: the 20 October run (`mock-server/data/run_2026-10-20_1735.json`, 100 s, the
+data of the [first study](sensor-stall-analysis.md)). That run has no detector rates, but it has the
+per-second LiDAR scan rate and camera frame rate, so the stall method runs on those two rates.
+Reproduce with `python mock-server/tools/perception_stall_analysis.py data/run_2026-10-20_1735.json`.
+
+| | 23 November (track day) | 20 October (second day) |
+|---|---|---|
+| Rates compared | lane detector vs object detector | LiDAR scan rate vs camera frame rate |
+| Length | 1526 s | 100 s |
+| Learned thresholds | 8.5 / 8.5 FPS | 5.7 Hz / 8.2 FPS |
+| Share of seconds stalled | 18 % | **49 %** |
+| Jaccard overlap of the two stalls | 0.93 | **0.96** |
+| Typical stall length | 1–2 s, in bursts 3 s apart | **6–8 s** |
+| Repeat period (autocorrelation) | **30 s** (0.44) | **12–14 s** (0.29) |
+
+**What holds on both days.** The two streams stall together (0.93 and 0.96 overlap), whether we compare two
+detectors or two different sensors. So the main conclusion, that the stall is system-wide and not one sensor
+or one detector, is confirmed on an independent run.
+
+**What does not hold.** The 30-second rhythm is specific to 23 November. On 20 October the stalls are longer
+(about 7 s), more frequent (about every 13 s) and take half of the run. The stall is periodic on both days, but
+its period and length change from day to day. This fits a load-dependent cause (for example recording or CPU/GPU
+load, which differed between a short bench recording and a full track day) better than a fixed timer. We
+therefore do not claim a universal 30-second period; the plugin does not assume one either, it measures the
+period of whatever range the panel shows.
+
+## 6. Limits
 
 - **Recording time, not car time.** These rows were made from the rosbag, with the time the recorder
   received each message. A stall that happens only in the recorder looks the same as one on the car. The
   first study could tell them apart with the sensors' `header.stamp`; these CSV rows do not have it. So the
   102 seconds "moving in `DRIVE` during a stall" are seconds in which the car **may** have steered on stale
   data, not a proven fact.
-- One track day. The rhythm should be checked on another day.
+- Two days only, and the second recording is short (100 s, seven stall episodes). Its period is less certain
+  than the 23 November one; more track days are needed before naming a cause.
 
-## 6. What the vehicle team can do
+## 7. What the vehicle team can do
 
 1. Record a run with `telemetry_node` on the Jetson (its own clock). If the 30-second rhythm is still there,
    the stall is on the car, not in the recorder.
-2. Look for 30-second timers on the Jetson: rosbag split or flush settings, logging, diagnostics, `cron`;
-   watch `tegrastats` for CPU, GPU and power changes every 30 s.
+2. Look for periodic load on the Jetson: rosbag split or flush settings, logging, diagnostics, `cron`;
+   watch `tegrastats` for CPU, GPU and power changes and compare their timing with the stalls (30 s on
+   23 November, about 13 s on 20 October).
 3. Add a staleness check to the decision node: if no new lane message arrives for more than about 0.3 s,
    treat it like a lane loss and slow down, instead of steering on the last value.
 
-## 7. In the plugin
+## 8. In the plugin
 
 The data source offers two AI topics for CSV runs:
 

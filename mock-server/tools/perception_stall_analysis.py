@@ -1,6 +1,10 @@
 """Perception pipeline stall study on a telemetry_node CSV run (docs/perception-stall-analysis.md).
 
 Usage:  python tools/perception_stall_analysis.py data/23kasim/00_tam_kayit_23kasim.csv
+        python tools/perception_stall_analysis.py data/run_2026-10-20_1735.json   (second day, section 5)
+
+A JSON run from bag_to_json.py has no detector rates, but it has the per-second LiDAR scan rate and
+camera frame rate. For it the same stall method runs on those two rates (overlap and rhythm only).
 
 Standard library only. Uses the same method as the plugin (src/ai/pipelineHealth.ts): per-second mean
 rates, a stall threshold learned with 1-D k-means (k = 2), Jaccard overlap, autocorrelation of the stall
@@ -8,6 +12,7 @@ signal, and the share of frozen lane-error samples inside and outside stalled se
 """
 
 import csv
+import json
 import math
 import sys
 from collections import defaultdict
@@ -117,5 +122,40 @@ def main(path):
     print(f"'serit kayip' episodes: {len(lost_starts)}, of which {near} start within 2 s after a stall")
 
 
+def rhythm_report(rates_a, rates_b, name_a, name_b):
+    """Thresholds, overlap and rhythm for two per-second rate series."""
+    t_a, t_b = kmeans_threshold(rates_a), kmeans_threshold(rates_b)
+    st_a = [v <= t_a for v in rates_a]
+    st_b = [v <= t_b for v in rates_b]
+    either = [a or b for a, b in zip(st_a, st_b)]
+    both = sum(a and b for a, b in zip(st_a, st_b))
+    print(f"Seconds: {len(either)}")
+    print(f"Learned thresholds: {name_a} {t_a:.1f}, {name_b} {t_b:.1f}")
+    print(f"Stalled seconds: {name_a} {sum(st_a)}, {name_b} {sum(st_b)}, both {both}, either {sum(either)} "
+          f"({sum(either) / len(either):.0%} of the run)")
+    print(f"Jaccard overlap: {both / sum(either):.2f}")
+    signal = [1 if e else 0 for e in either]
+    max_lag = min(120, len(signal) // 3)  # at least three repeats, as in the plugin
+    acs = {lag: autocorrelation(signal, lag) for lag in range(2, max_lag + 1)}
+    print("Strongest autocorrelation lags:", ", ".join(f"{k} s: {v:.2f}" for k, v in sorted(acs.items(), key=lambda kv: -kv[1])[:6]))
+    starts = [i for i, e in enumerate(either) if e and (i == 0 or not either[i - 1])]
+    lengths = []
+    for i in starts:
+        n = 0
+        while i + n < len(either) and either[i + n]:
+            n += 1
+        lengths.append(n)
+    gaps = [b - a for a, b in zip(starts, starts[1:])]
+    print(f"Stall episodes: {len(starts)}, lengths (s): {lengths}, gaps between starts (s): {gaps}")
+
+
+def main_json(path):
+    series = json.load(open(path, encoding="utf-8"))["series"]
+    lidar = [v for _, v in series["lidar_hz"]]
+    camera = [v for _, v in series["camera_fps"]]
+    rhythm_report(lidar, camera, "LiDAR Hz", "camera FPS")
+
+
 if __name__ == "__main__":
-    main(sys.argv[1] if len(sys.argv) > 1 else "data/23kasim/00_tam_kayit_23kasim.csv")
+    path = sys.argv[1] if len(sys.argv) > 1 else "data/23kasim/00_tam_kayit_23kasim.csv"
+    main_json(path) if path.endswith(".json") else main(path)
