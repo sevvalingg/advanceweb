@@ -242,6 +242,10 @@ with `mock-server/tools/perception_stall_analysis.py`.
 - In the same seconds the LiDAR obstacle distance freezes too (94 % of samples vs 67 %): the stall is
   **system-wide**, the same picture as the 20 October study, now with a clear rhythm that points to a periodic
   task on the Jetson.
+- **Checked on a second, independent day (20 October run):** LiDAR and camera stall together there too
+  (overlap 0.96), so the system-wide conclusion holds. The rhythm does not: on 20 October the stalls are longer
+  (about 7 s) and come about every 13 s. The 30-second period belongs to the 23 November track day, not to the
+  car; see section 5 of the report.
 - The car was moving in `DRIVE` during 102 stalled seconds. If the stall happens on the car and not only in the
   recording, it steered on stale lane data then; the report lists how to check this and suggests a staleness
   check in the decision node.
@@ -384,7 +388,7 @@ advanceweb/
 | Datasource ops | REST data source, topic discovery, time-series conversion, real `telemetry_node` CSV runs, text fields (`state`, `reasons`, `detections`), events as Grafana annotations, error handling (unreachable server, unknown topic, dropped stream) |
 | Datasource usage | Two provisioned dashboards built on the data source, including annotations and an events table |
 | WebSocket | Live streaming from `/stream`, live dashboard (`liveNow`) |
-| AI | Three client-side analyses, each backed by a reproducible study: sensor health (k-means thresholds, joint health timeline, overlap/lag diagnosis, 20 Oct) and perception pipeline health on real track data (k-means thresholds, overlap, 30-second rhythm found by autocorrelation, system-wide vs camera-only check, frozen-data check, 23 Nov), both by Meryem Esma; and a **TF.js autoencoder running in the browser** in the debug panel (Meryem Betül): ensemble of 5 models pretrained on the 23 Nov track day, "Retrain in browser" with live epoch progress, compared on held-out data with the lane panel's rule-based detection (66 / 103 rule events found, 15 / 17 of its events confirmed by a rule, steering spikes the rules cannot see) and with the perception stalls (see [Relationship between the two AI analyses](#relationship-between-the-two-ai-analyses)) |
+| AI | Three client-side analyses, each backed by a reproducible study: sensor health (k-means thresholds, joint health timeline, overlap/lag diagnosis, 20 Oct) and perception pipeline health on real track data (k-means thresholds, overlap, 30-second rhythm found by autocorrelation, system-wide vs camera-only check, frozen-data check, 23 Nov; checked against an independent second day, 20 Oct: the system-wide stall holds, the period does not), both by Meryem Esma; and a **TF.js autoencoder running in the browser** in the debug panel (Meryem Betül): ensemble of 5 models pretrained on the 23 Nov track day, "Retrain in browser" with live epoch progress, compared on held-out data with the lane panel's rule-based detection (66 / 103 rule events found, 15 / 17 of its events confirmed by a rule, steering spikes the rules cannot see) and with the perception stalls (see [Relationship between the two AI analyses](#relationship-between-the-two-ai-analyses)) |
 | Panel ops (lane panel, Şevval) | Real data from a Grafana query (data source or TestData CSV) and the dashboard's annotations as event marks, 4 options, hover tooltip, click-to-zoom on the dashboard time range and copy-scorecard-to-clipboard, responsive layout; computed in the browser: jump / lane-loss detection, autonomous-only drive scorecard (driver takeover excluded), steering response (lag and correlation), scorecard by lane-line count (0/1/2) and a sparse-data guard; details in [its README](plugins/autotrack-lane-panel/README.md#bonus-claims-şevval-boyraz) |
 | Additional panel (run summary, Meryem Esma) | Clickable run summary built on the data source's Events topic: tiles, event timeline, stop reasons and detections, 5 options, click-to-zoom, responsive; details in [its README](plugins/autotrack-summary-panel/README.md#bonus-claims-meryem-esma-eröz) |
 | Panel ops (debug panel, Meryem Betül) | Real data from a Grafana query (data source or TestData CSV, columns read by name): decision node state with its reason and a state-change timeline, detection rate against the 15 FPS target (NFR-02) and latency, the most confident detection per frame, alerts and course tasks; 5 options (FPS target, latency warning, show timeline / alerts / AI), hover tooltips on the timeline, retrain and model buttons, responsive layout; details in [its README](plugins/autotrack-debug-panel/README.md#bonus-claims-meryem-betül-abdulrahman) |
@@ -392,7 +396,7 @@ advanceweb/
 | GitHub | Public repository |
 | Documentation | This README, one README per plugin, `docs/data-format.md`, `docs/sensor-stall-analysis.md` and `docs/perception-stall-analysis.md` |
 | YouTube | Demo video: [https://youtu.be/10tni7-pGD8](https://youtu.be/10tni7-pGD8) |
-| Very big bonus | Real data from our own autonomous vehicle; the analyses found the likely root cause of a real hardware issue (system-level sensor stalls) and its 30-second rhythm on the track day, with concrete next steps for the vehicle team; the debug panel showed that the detector runs at about 12 FPS, below the 15 FPS target |
+| Very big bonus | Real data from our own autonomous vehicle; the analyses found the likely root cause of a real hardware issue (system-level sensor stalls) and its rhythm on the track day, checked against a second day, with concrete next steps for the vehicle team; the debug panel showed that the detector runs at about 12 FPS, below the 15 FPS target |
 
 ## Demo video
 
