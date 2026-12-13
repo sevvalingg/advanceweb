@@ -70,8 +70,15 @@ _within this recording_, not compared with 23 November.
 
 ### Results on the held-out part (23 November, t < 500 s)
 
-`node --experimental-strip-types scripts/train-ai.ts` (2 620 test windows, 103 rule events: 63 jumps,
-40 lane losses):
+2 620 test windows, 103 rule events (63 jumps, 40 lane losses).
+
+**Which numbers are which.** The **ensemble row is the shipped model** (`src/ai/pretrained.json`). It is
+fixed, so its numbers do not change: `node --experimental-strip-types scripts/evaluate-ai.ts` loads it,
+scores the held-out part without training and prints exactly **17 events, 15 of them with a rule event,
+66 / 103 rule events found**, plus the list of events. The seed rows come from
+`node --experimental-strip-types scripts/train-ai.ts`, which **trains new models**; its training shuffle is
+not seeded, so a new run gives a slightly different ensemble (for example 16 events, 15 with a rule event)
+and overwrites `pretrained.json`. To check the README, use `evaluate-ai.ts`.
 
 | model                       | test windows flagged | AE events | rule events inside an AE event | AE events with a rule event | AE only |
 | --------------------------- | -------------------- | --------- | ------------------------------ | --------------------------- | ------- |
@@ -82,7 +89,8 @@ _within this recording_, not compared with 23 November.
 | seed 4                      | 180 (6.9 %)          | 23        | 68 / 103                       | 17 / 23                     | 6       |
 | **ensemble of 5 (shipped)** | 189 (7.2 %)          | **17**    | **66 / 103**                   | **15 / 17**                 | **2**   |
 
-The training shuffle is not seeded, so a new run gives numbers a few counts different.
+A new `train-ai.ts` run gives numbers a few counts different (unseeded shuffle); the shipped model's numbers
+above are reproduced exactly by `evaluate-ai.ts`.
 
 What this shows:
 
@@ -154,7 +162,7 @@ Two changes to the scaffold's test setup, both outside `.config/`:
 | Category       | What this panel does                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 | -------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Panel ops      | One panel for the car's software: decision node state with its reason and a timeline of state changes, detection rate against NFR-02 (15 FPS) and latency, the most confident of several detections per frame, alerts frame, course tasks when available. Reads columns by name, so it works with a recorded `telemetry_node` CSV through TestData **and** with the telemetry data source (its text fields and readable labels). Says which column is missing instead of showing an empty value as real. 5 panel options.                                                                                       |
-| AI             | TF.js autoencoder **running in the browser**: 1 s windows of six driving signals, ensemble of 5 models pretrained on part of the 23 November track day, "Retrain in browser" with live epoch progress, TensorFlow.js loaded only when the AI part is shown. Compared with the lane panel's rule-based detection on **held-out data**: 66 / 103 rule events found, 15 / 17 of its events confirmed by a rule, and steering spikes that the rules cannot see. Limits written down (see [AI](#ai-anomaly-detection-with-a-tfjs-autoencoder)). Training and evaluation are reproducible with `scripts/train-ai.ts`. |
+| AI             | TF.js autoencoder **running in the browser**: 1 s windows of six driving signals, ensemble of 5 models pretrained on part of the 23 November track day, "Retrain in browser" with live epoch progress, TensorFlow.js loaded only when the AI part is shown. Compared with the lane panel's rule-based detection on **held-out data**: 66 / 103 rule events found, 15 / 17 of its events confirmed by a rule, and steering spikes that the rules cannot see. Limits written down (see [AI](#ai-anomaly-detection-with-a-tfjs-autoencoder)). The shipped model's numbers are reproduced exactly by `scripts/evaluate-ai.ts`; `scripts/train-ai.ts` retrains it. |
 | Test           | 44 unit tests (columns, data source frames, reasons, detections, states, alerts, the AI features, rules, events, model save/load and training, the pretrained model on unseen clips and on the held-out part of the run) and 4 end-to-end tests, including one that loads TensorFlow.js in Grafana.                                                                                                                                                                                                                                                                                                             |
 | Documentation  | This README and [`docs/data-format.md`](../../docs/data-format.md), the shared CSV format the three plugins agreed on.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
 | Very big bonus | Runs on real data from our own autonomous vehicle (23 November track day). It showed that the detector runs at about 12 FPS, below the 15 FPS target, and that the steering command sometimes jumps to its limit in one frame while the lane error does not change.                                                                                                                                                                                                                                                                                                                                             |
