@@ -2,9 +2,11 @@
 // 23 November track day, without training anything. Unlike scripts/train-ai.ts, whose training shuffle is not
 // seeded, this gives the same numbers on every run; they are the ones in the README.
 //
-//   node --experimental-strip-types scripts/evaluate-ai.ts [path/to/run.csv]
+//   node --experimental-strip-types scripts/evaluate-ai.ts [path/to/run.csv] [--all]
 //
 // Same data, split and rules as train-ai.ts: test part = autonomous driving with t < 500 s.
+// --all uses the whole run as test data: for runs of other days (for example the telemetry_node files of
+// 3 December), which the model has never seen.
 import { readFileSync } from 'node:fs';
 import * as tf from '@tensorflow/tfjs';
 import {
@@ -20,33 +22,39 @@ import {
 import { loadModel, scoreWindows, type SavedEnsemble } from '../src/ai/model.ts';
 
 const SPLIT_S = 500;
+const args = process.argv.slice(2);
+const wholeRun = args.includes('--all');
 const file =
-  process.argv[2] ?? new URL('../../../mock-server/data/23kasim/00_tam_kayit_23kasim.csv', import.meta.url).pathname;
+  args.find((a) => !a.startsWith('--')) ??
+  new URL('../../../mock-server/data/23kasim/00_tam_kayit_23kasim.csv', import.meta.url).pathname;
 
 function readRows(path: string): AiRow[] {
-  const [header, ...lines] = readFileSync(path, 'utf8').trim().split(/\r?\n/);
+  // Files copied off the Jetson while telemetry_node was still writing can end in NUL bytes.
+  const [header, ...lines] = readFileSync(path, 'utf8').replace(/\0/g, '').trim().split(/\r?\n/);
   const col = Object.fromEntries(header.split(',').map((name, i) => [name, i]));
   const num = (cell: string | undefined) => (cell === undefined || cell === '' ? null : Number(cell));
-  return lines.map((line) => {
-    const c = line.split(',');
-    const lineCount = num(c[col.line_count]);
-    const state = c[col.state];
-    return {
-      t: Math.round(Number(c[col.t_s]) * 1000),
-      lateral: lineCount === 0 ? null : num(c[col.lateral_error_m]),
-      steering: num(c[col.steering_cmd]),
-      heading: num(c[col.heading_error_rad]),
-      lineCount,
-      speed: num(c[col.speed_out]),
-      autonomous: (state === 'DRIVE' || state === 'SLOW_DOWN') && c[col.manual] !== '1',
-      reasons: c[col.reasons] || null,
-    };
-  });
+  return lines
+    .filter((line) => line.trim() !== '')
+    .map((line) => {
+      const c = line.split(',');
+      const lineCount = num(c[col.line_count]);
+      const state = c[col.state];
+      return {
+        t: Math.round(Number(c[col.t_s]) * 1000),
+        lateral: lineCount === 0 ? null : num(c[col.lateral_error_m]),
+        steering: num(c[col.steering_cmd]),
+        heading: num(c[col.heading_error_rad]),
+        lineCount,
+        speed: num(c[col.speed_out]),
+        autonomous: (state === 'DRIVE' || state === 'SLOW_DOWN') && c[col.manual] !== '1',
+        reasons: c[col.reasons] || null,
+      };
+    });
 }
 
 const rows = readRows(file);
 const segments = autonomousSegments(rows);
-const isTest = (t: number) => t < SPLIT_S * 1000;
+const isTest = (t: number) => wholeRun || t < SPLIT_S * 1000;
 const test = makeWindows(rows, segments).filter((w) => isTest(w.t));
 const testSegments = segments.filter((s) => isTest(rows[s.start].t));
 const rules = ruleEvents(rows, testSegments);
@@ -67,6 +75,7 @@ const result = compare(events, rules);
 const flagged = Array.from(ratios).filter((r) => r > 1).length;
 
 console.log(`shipped model: ensemble of ${ensemble.members.length} (${ensemble.meta.trainedOn})`);
+console.log(`${wholeRun ? 'whole run' : 'test part (t < 500 s)'} of ${file.split('/').pop()}`);
 console.log(
   `test part: ${test.length} windows, ${rules.length} rule events (${rules.filter((r) => r.kind === 'jump').length} jumps)`
 );
