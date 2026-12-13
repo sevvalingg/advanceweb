@@ -52,7 +52,9 @@ def number(cell):
 
 
 def main(path):
-    rows = list(csv.DictReader(open(path, encoding="utf-8")))
+    # Files copied off the Jetson while telemetry_node was still writing can end in NUL bytes; skip those rows.
+    text = open(path, encoding="utf-8", errors="replace").read().replace("\x00", "")
+    rows = [r for r in csv.DictReader(text.splitlines()) if number(r.get("t_s") or "") is not None]
     per_sec = defaultdict(lambda: defaultdict(list))
     for r in rows:
         s = int(float(r["t_s"]))
@@ -77,6 +79,9 @@ def main(path):
     print(f"Seconds: {len(secs)}")
     print(f"Learned thresholds: lane {t_lane:.1f} FPS, detector {t_det:.1f} FPS")
     print(f"Stalled seconds: lane {sum(lane_st)}, detector {sum(det_st)}, both {both}, either {sum(either)}")
+    if sum(either) == 0:
+        print("No stalls: k-means found no separate low-rate cluster (both detectors ran steadily).")
+        return
     print(f"Jaccard overlap: {both / sum(either):.2f}")
 
     signal = [1 if e else 0 for e in either]
@@ -90,9 +95,11 @@ def main(path):
     speed = {s: mean(per_sec[s]["speed_out"]) for s in secs if per_sec[s]["speed_out"]}
     moving = [s for s in secs if speed.get(s, 0) > MOVING_SPEED]
     standing = [s for s in secs if speed.get(s, 0) <= MOVING_SPEED]
-    rate = lambda xs: sum(s in stalled for s in xs) / len(xs)
+    rate = lambda xs: sum(s in stalled for s in xs) / len(xs) if xs else 0.0
     print(f"Stall rate: moving {rate(moving):.1%} of {len(moving)} s, standing {rate(standing):.1%} of {len(standing)} s")
 
+    if "heading_error_rad" not in rows[0]:
+        pass  # older telemetry_node files (16 Nov) have no heading column; nothing below needs it
     frozen = {True: [0, 0], False: [0, 0]}
     prev = None
     for r in rows:
@@ -105,8 +112,8 @@ def main(path):
             bucket[0] += v == prev
             bucket[1] += 1
         prev = v
-    print(f"Lane error frozen: {frozen[True][0] / frozen[True][1]:.1%} of samples in stalled seconds, "
-          f"{frozen[False][0] / frozen[False][1]:.1%} otherwise")
+    share = lambda b: f"{b[0] / b[1]:.1%}" if b[1] else "n/a"
+    print(f"Lane error frozen: {share(frozen[True])} of samples in stalled seconds, {share(frozen[False])} otherwise")
 
     blind = sum(1 for s in stalled if per_sec[s].get("state") == "DRIVE" and speed.get(s, 0) > MOVING_SPEED)
     print(f"Stalled seconds moving in DRIVE (driving on stale lane data): {blind}")
